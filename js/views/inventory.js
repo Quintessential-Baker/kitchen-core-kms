@@ -20,11 +20,11 @@ function buildPoPrintHtml(vendor, lines, upcomingCount) {
       <table>
         <thead>
           <tr>
-            <th style="width: 12%;">SKU</th>
-            <th style="width: 34%;">Item</th>
+            <th style="width: 11%;">SKU</th>
+            <th style="width: 31%;">Item</th>
             <th style="width: 12%;">On Hand</th>
-            <th style="width: 10%;">Par</th>
-            <th style="width: 12%;">Menu Need</th>
+            <th style="width: 12%;">Adaptive Par</th>
+            <th style="width: 14%;">Driver</th>
             <th style="width: 14%;">Order Qty</th>
             <th style="width: 6%;">Rec'd</th>
           </tr>
@@ -36,7 +36,7 @@ function buildPoPrintHtml(vendor, lines, upcomingCount) {
               <td><strong>${l.name}</strong>${l.salad_bar_bay ? ` <span style="font-size:10px;color:#047857;">(${l.salad_bar_bay})</span>` : ''}</td>
               <td>${l.on_hand} ${l.unit}</td>
               <td>${l.par}</td>
-              <td>${l.plannedNeed}</td>
+              <td>${l.reason}</td>
               <td style="font-weight: 800; color: #b91c1c;">${l.orderQty} ${l.unit}</td>
               <td style="text-align: center;">☐</td>
             </tr>
@@ -54,14 +54,21 @@ function buildPoPrintHtml(vendor, lines, upcomingCount) {
 
 export function renderInventory(el) {
   const po = computePoSuggestions();
-  const lowCount = state.inventory.filter(i => Number(i.on_hand) < Number(i.par)).length;
+  const ap = po.adaptiveByItem;
+  const lowCount = state.inventory.filter(i => {
+    const target = ap[i.id]?.adaptivePar || 0;
+    return target > 0 && Number(i.on_hand) < target;
+  }).length;
   const outCount = state.inventory.filter(i => Number(i.on_hand) <= 0).length;
 
   const filtered = state.inventory.filter(i => {
     const matchText = !searchTerm || `${i.name} ${i.id} ${i.vendor}`.toLowerCase().includes(searchTerm.toLowerCase());
     if (!matchText) return false;
     if (activeFilter === 'ALL') return true;
-    if (activeFilter === 'LOW') return Number(i.on_hand) < Number(i.par);
+    if (activeFilter === 'LOW') {
+      const target = ap[i.id]?.adaptivePar || 0;
+      return Number(i.on_hand) <= 0 || (target > 0 && Number(i.on_hand) < target);
+    }
     if (activeFilter === 'SALAD') return Boolean(i.salad_bar_bay);
     return i.zone === activeFilter;
   });
@@ -73,7 +80,7 @@ export function renderInventory(el) {
         <div class="text-2xl font-bold">${state.inventory.length}</div>
       </div>
       <div class="bg-white border rounded-xl p-3">
-        <div class="text-xs text-slate-500">Low Stock (&lt; Par)</div>
+        <div class="text-xs text-slate-500">Needs Restock (&lt; Adaptive Par)</div>
         <div class="text-2xl font-bold text-amber-600">${lowCount}</div>
       </div>
       <div class="bg-white border rounded-xl p-3">
@@ -88,8 +95,8 @@ export function renderInventory(el) {
 
     <section class="bg-white border rounded-xl p-4 mb-5">
       <div class="mb-3">
-        <h2 class="font-bold text-base">Auto-Recalculated PO Suggestions</h2>
-        <p class="text-xs text-slate-500">Combines current On-Hand, remaining Planned Menu BOM, Salad Bar burn rate, and Par floors.</p>
+        <h2 class="font-bold text-base">Learning Adaptive PO Suggestions</h2>
+        <p class="text-xs text-slate-500">Only suggests items needed for upcoming Planned Menus, verified 30-day usage burn, or locked Manual Pars (unused items auto-zero).</p>
       </div>
       <div class="grid md:grid-cols-2 gap-4">
         ${Object.entries(po.byVendor).map(([vendor, lines]) => `
@@ -106,15 +113,16 @@ export function renderInventory(el) {
                 <div class="py-1.5 flex items-center justify-between gap-2">
                   <div>
                     <span class="font-semibold">${l.name}</span>
+                    <span class="ml-1 px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-semibold">${l.reason}</span>
                     ${l.salad_bar_bay ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px]">${l.salad_bar_bay}</span>` : ''}
-                    <div class="text-slate-500">On hand: ${l.on_hand} · Par: ${l.par} · Menu need: ${l.plannedNeed}</div>
+                    <div class="text-slate-500">On hand: ${l.on_hand} · Adaptive Par: ${l.par} · Menu: ${l.plannedNeed} · 30d Burn: ${l.burnNeed}</div>
                   </div>
                   <span class="font-bold text-red-700 whitespace-nowrap">Order ${l.orderQty} ${l.unit}</span>
                 </div>
               `).join('')}
             </div>
           </div>
-        `).join('') || '<p class="text-sm text-emerald-700">All items are at or above par for remaining service days.</p>'}
+        `).join('') || '<p class="text-sm text-emerald-700">All active and planned items are covered—no orders needed right now.</p>'}
       </div>
     </section>
 
@@ -153,7 +161,7 @@ export function renderInventory(el) {
             <option value="Marberger Dairy">Marberger Dairy</option>
           </select>
           <input id="ni-qty" type="number" step="0.25" min="0" value="0" placeholder="On Hand" class="border rounded px-2 py-1.5 bg-white" />
-          <input id="ni-par" type="number" step="0.25" min="0" value="2" placeholder="Par Level" class="border rounded px-2 py-1.5 bg-white" />
+          <input id="ni-par" type="number" step="0.25" min="0" value="0" placeholder="Manual Par (0 = Auto)" class="border rounded px-2 py-1.5 bg-white" />
           <select id="ni-bay" class="border rounded px-2 py-1.5 bg-white sm:col-span-2">
             <option value="">Not a Salad Bar item</option>
             <option value="Bay 1">Salad Bar: Bay 1</option>
@@ -171,14 +179,15 @@ export function renderInventory(el) {
               <th class="p-2">Item</th>
               <th class="p-2">Zone / Station</th>
               <th class="p-2">On Hand</th>
-              <th class="p-2">Par</th>
+              <th class="p-2">Adaptive Par</th>
               <th class="p-2">Status</th>
               <th class="p-2 text-right">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y">
             ${filtered.map(item => {
-              const status = item.on_hand <= 0 ? 'OUT' : item.on_hand < item.par ? 'LOW' : 'OK';
+              const info = ap[item.id] || { adaptivePar: 0, isLocked: false, reason: 'Unused' };
+              const status = item.on_hand <= 0 ? 'OUT' : (info.adaptivePar > 0 && item.on_hand < info.adaptivePar) ? 'LOW' : 'OK';
               const badge = status === 'OUT' ? 'bg-red-100 text-red-700' : status === 'LOW' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700';
               return `
                 <tr class="hover:bg-slate-50">
@@ -191,7 +200,10 @@ export function renderInventory(el) {
                     ${item.salad_bar_bay ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Salad Bar: ${item.salad_bar_bay}</span>` : ''}
                   </td>
                   <td class="p-2 font-bold">${item.on_hand} ${item.unit}</td>
-                  <td class="p-2">${item.par} ${item.unit}</td>
+                  <td class="p-2">
+                    <span class="font-semibold">${info.adaptivePar} ${item.unit}</span>
+                    <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] ${info.isLocked ? 'bg-slate-200 text-slate-700' : 'bg-blue-50 text-blue-700'}">${info.isLocked ? 'Locked' : 'Auto'}</span>
+                  </td>
                   <td class="p-2"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${badge}">${status}</span></td>
                   <td class="p-2 text-right space-x-1 whitespace-nowrap">
                     <button data-receive="${item.id}" class="px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">+ Receive</button>
@@ -250,11 +262,14 @@ export function renderInventory(el) {
     const item = state.inventory.find(i => i.id === b.dataset.edit);
     const newBase = prompt(`Set Baseline starting count for ${item.name} (${item.unit}):`, item.baseline_qty);
     if (newBase === null || isNaN(newBase)) return;
-    const newPar = prompt(`Set Par level for ${item.name} (${item.unit}):`, item.par);
-    if (newPar === null || isNaN(newPar)) return;
+    const rawPar = prompt(`Set Manual Par for ${item.name} (leave BLANK to return to Auto-Adaptive):`, ap[item.id]?.isLocked ? item.par : '');
+    if (rawPar === null) return;
+    const lockPar = rawPar.trim() !== '';
+    const parVal = lockPar ? Number(rawPar) : 0;
+    if (lockPar && isNaN(parVal)) return;
     try {
-      await updateBaseline(item.id, Number(newBase), Number(newPar));
-      window.showToast(`Updated ${item.name} baseline & par`);
+      await updateBaseline(item.id, Number(newBase), parVal, lockPar);
+      window.showToast(lockPar ? `Locked Manual Par (${parVal}) for ${item.name}` : `Reset ${item.name} to Auto-Adaptive Par`);
       renderInventory(el);
     } catch (e) { window.showToast(e.message, true); }
   });

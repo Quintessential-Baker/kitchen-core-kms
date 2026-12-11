@@ -25,6 +25,17 @@ export function addDays(dateStr, days) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+export function getLockedPars() {
+  try { return JSON.parse(localStorage.getItem('core_locked_pars') || '{}'); } catch (_) { return {}; }
+}
+
+export function setLockedPar(itemId, locked) {
+  const map = getLockedPars();
+  if (locked) map[itemId] = true;
+  else delete map[itemId];
+  localStorage.setItem('core_locked_pars', JSON.stringify(map));
+}
+
 export function initSupabase() {
   const url = localStorage.getItem('core_sb_url');
   const key = localStorage.getItem('core_sb_key');
@@ -169,12 +180,13 @@ export async function setTagStatus(id, status) {
   await loadAll();
 }
 
-export async function updateBaseline(item_id, baseline_qty, par) {
+export async function updateBaseline(item_id, baseline_qty, par, lockPar = true) {
   const { error } = await sb
     .from('core_inventory')
     .update({ baseline_qty: r2(baseline_qty), par: r2(par) })
     .eq('id', item_id);
   if (error) throw error;
+  setLockedPar(item_id, lockPar);
   await loadAll();
   await syncInventoryOnHand([item_id]);
 }
@@ -211,6 +223,18 @@ export async function addMenuDate(entry) {
   await loadAll();
 }
 
+export function getItem30DayUsage(itemId) {
+  const cutoff = addDays(todayStr(), -30);
+  let totalUsed = 0;
+  for (const t of state.transactions) {
+    if (t.item_id !== itemId) continue;
+    if (!['EOD_USE', 'SALAD_BAR_USE', 'WASTE'].includes(t.tx_type)) continue;
+    if (String(t.service_date || '') < cutoff) continue;
+    totalUsed += Math.abs(Number(t.qty || 0));
+  }
+  return r2(totalUsed);
+}
+
 export function computePoSuggestions() {
   const upcomingDays = state.menu.filter(m => m.status === 'PLANNED');
   const bomDemand = {};
@@ -224,34 +248,51 @@ export function computePoSuggestions() {
     }
   }
 
-  const saladTx = state.transactions.filter(t => t.tx_type === 'SALAD_BAR_USE');
-  const saladDays = new Set(saladTx.map(t => t.service_date)).size;
-  const saladBurn = {};
-  if (saladDays > 0 && upcomingDays.length > 0) {
-    for (const t of saladTx) {
-      saladBurn[t.item_id] = (saladBurn[t.item_id] || 0) + Math.abs(Number(t.qty || 0));
-    }
-    for (const id of Object.keys(saladBurn)) {
-      saladBurn[id] = (saladBurn[id] / saladDays) * upcomingDays.length;
-    }
-  }
-
+  const lockedMap = getLockedPars();
   const byVendor = {};
+  const adaptiveByItem = {};
+  const horizonDays = Math.max(7, upcomingDays.length * 2);
+
   for (const item of state.inventory) {
-    const plannedNeed = r2((bomDemand[item.id] || 0) + (saladBurn[item.id] || 0));
-    const target = Math.max(Number(item.par || 0), plannedNeed + Number(item.par || 0) * 0.5);
-    const shortfall = r2(target - Number(item.on_hand || 0));
+    const menuNeed = r2(bomDemand[item.id] || 0);
+    const used30d = getItem30DayUsage(item.id);
+    const isPerishable = Boolean(item.salad_bar_bay) || /cooler|milk|dairy|produce/i.test(`${item.zone} ${item.vendor}`);
+    const burnDays = isPerishable ? 7 : Math.min(30, horizonDays);
+    const burnNeed = r2((used30d / 30) * burnDays);
+    const isLocked = Boolean(lockedMap[item.id]);
+
+    let adaptivePar = 0;
+    let reason = 'Unused';
+    if (isLocked) {
+      adaptivePar = r2(Math.max(menuNeed, Number(item.par || 0)));
+      reason = 'Manual Par';
+    } else if (menuNeed > 0 || burnNeed > 0) {
+      adaptivePar = r2(Math.max(menuNeed, burnNeed) * 1.1);
+      reason = menuNeed > 0 && burnNeed > 0 ? 'Menu + Usage' : (menuNeed > 0 ? 'Planned Menu' : '30d Usage Burn');
+    }
+
+    adaptiveByItem[item.id] = { adaptivePar, menuNeed, burnNeed, used30d, isLocked, reason };
+
+    if (adaptivePar <= 0) continue;
+    const shortfall = r2(adaptivePar - Number(item.on_hand || 0));
     if (shortfall > 0.05) {
       const orderQty = Math.ceil(shortfall);
       if (!byVendor[item.vendor]) byVendor[item.vendor] = [];
       byVendor[item.vendor].push({
-        id: item.id, name: item.name, unit: item.unit,
-        on_hand: item.on_hand, par: item.par, plannedNeed, orderQty,
+        id: item.id,
+        name: item.name,
+        unit: item.unit,
+        on_hand: item.on_hand,
+        par: adaptivePar,
+        plannedNeed: menuNeed,
+        burnNeed,
+        reason,
+        orderQty,
         salad_bar_bay: item.salad_bar_bay
       });
     }
   }
-  return { upcomingCount: upcomingDays.length, byVendor };
+  return { upcomingCount: upcomingDays.length, byVendor, adaptiveByItem };
 }
 
 let realtimeChannel = null;
