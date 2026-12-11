@@ -36,7 +36,7 @@
         <button data-tab="menu" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Menu &amp; Served</button>
         <button data-tab="eod" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">EOD Entry</button>
         <button data-tab="tags" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Leftovers, Tags &amp; Waste</button>
-        <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Temp Logs</button>
+        <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Temps &amp; Cleaning</button>
         <button id="btn-config" class="px-3 py-1.5 rounded text-sm font-semibold bg-red-950/60 hover:bg-red-950">⚙ Setup &amp; Backup</button>
       </nav>
     </div>
@@ -160,7 +160,8 @@
           core_transactions: state.transactions,
           core_temp_logs: state.temps,
           core_purchase_orders: state.pos,
-          core_storage_tags: state.tags
+          core_storage_tags: state.tags,
+          core_cleaning_logs: state.cleaning
         }
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });

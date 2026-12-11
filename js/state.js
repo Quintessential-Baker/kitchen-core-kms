@@ -8,7 +8,8 @@ export const state = {
   transactions: [],
   temps: [],
   pos: [],
-  tags: []
+  tags: [],
+  cleaning: []
 };
 
 export const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -38,16 +39,17 @@ export function initSupabase() {
 
 export async function loadAll() {
   if (!sb) throw new Error('Supabase not configured');
-  const [inv, rec, men, tx, tmp, po, tag] = await Promise.all([
+  const [inv, rec, men, tx, tmp, po, tag, cln] = await Promise.all([
     sb.from('core_inventory').select('*').order('zone').order('name'),
     sb.from('core_recipes').select('*').order('name'),
     sb.from('core_menu_plan').select('*').order('service_date'),
     sb.from('core_transactions').select('*').order('service_date', { ascending: false }),
     sb.from('core_temp_logs').select('*').order('log_date', { ascending: false }),
     sb.from('core_purchase_orders').select('*').order('created_at', { ascending: false }),
-    sb.from('core_storage_tags').select('*').order('use_by_date', { ascending: true })
+    sb.from('core_storage_tags').select('*').order('use_by_date', { ascending: true }),
+    sb.from('core_cleaning_logs').select('*')
   ]);
-  for (const res of [inv, rec, men, tx, tmp, po, tag]) {
+  for (const res of [inv, rec, men, tx, tmp, po, tag, cln]) {
     if (res.error) throw res.error;
   }
   state.inventory = inv.data || [];
@@ -57,6 +59,7 @@ export async function loadAll() {
   state.temps = tmp.data || [];
   state.pos = po.data || [];
   state.tags = tag.data || [];
+  state.cleaning = cln.data || [];
   recalcOnHandLocal();
 }
 
@@ -72,19 +75,14 @@ export function recalcOnHandLocal() {
 
 export async function syncInventoryOnHand(itemIds = null) {
   recalcOnHandLocal();
-  const targets = itemIds
-    ? state.inventory.filter(i => itemIds.includes(i.id))
-    : state.inventory;
+  const targets = itemIds ? state.inventory.filter(i => itemIds.includes(i.id)) : state.inventory;
   await Promise.all(
-    targets.map(item =>
-      sb.from('core_inventory').update({ on_hand: item.on_hand }).eq('id', item.id)
-    )
+    targets.map(item => sb.from('core_inventory').update({ on_hand: item.on_hand }).eq('id', item.id))
   );
 }
 
 export async function saveEodEntry({ service_date, cooked_portions, served_portions, eod_notes, txRows, leftoverTag }) {
   const leftovers = Math.max(0, Number(cooked_portions || 0) - Number(served_portions || 0));
-
   const prevAffected = state.transactions
     .filter(t => t.service_date === service_date && ['EOD_USE', 'SALAD_BAR_USE', 'WASTE'].includes(t.tx_type))
     .map(t => t.item_id);
@@ -187,12 +185,28 @@ export async function saveTempLog(entry) {
   await loadAll();
 }
 
+export async function saveCleaningLog(period_key, cadence, tasks) {
+  const { error } = await sb
+    .from('core_cleaning_logs')
+    .upsert({ period_key, cadence, tasks, updated_at: new Date().toISOString() }, { onConflict: 'period_key' });
+  if (error) throw error;
+  await loadAll();
+}
+
 export async function saveDraftPO(vendor, lines) {
-  const { error } = await sb.from('core_purchase_orders').insert({
-    vendor,
-    status: 'DRAFT',
-    lines
-  });
+  const { error } = await sb.from('core_purchase_orders').insert({ vendor, status: 'DRAFT', lines });
+  if (error) throw error;
+  await loadAll();
+}
+
+export async function addInventoryItem(item) {
+  const { error } = await sb.from('core_inventory').insert(item);
+  if (error) throw error;
+  await loadAll();
+}
+
+export async function addMenuDate(entry) {
+  const { error } = await sb.from('core_menu_plan').upsert(entry, { onConflict: 'service_date' });
   if (error) throw error;
   await loadAll();
 }
@@ -200,7 +214,6 @@ export async function saveDraftPO(vendor, lines) {
 export function computePoSuggestions() {
   const upcomingDays = state.menu.filter(m => m.status === 'PLANNED');
   const bomDemand = {};
-
   for (const day of upcomingDays) {
     if (!day.recipe_id) continue;
     const rec = state.recipes.find(r => r.id === day.recipe_id);
@@ -232,30 +245,13 @@ export function computePoSuggestions() {
       const orderQty = Math.ceil(shortfall);
       if (!byVendor[item.vendor]) byVendor[item.vendor] = [];
       byVendor[item.vendor].push({
-        id: item.id,
-        name: item.name,
-        unit: item.unit,
-        on_hand: item.on_hand,
-        par: item.par,
-        plannedNeed,
-        orderQty,
+        id: item.id, name: item.name, unit: item.unit,
+        on_hand: item.on_hand, par: item.par, plannedNeed, orderQty,
         salad_bar_bay: item.salad_bar_bay
       });
     }
   }
   return { upcomingCount: upcomingDays.length, byVendor };
-}
-
-export async function addInventoryItem(item) {
-  const { error } = await sb.from('core_inventory').insert(item);
-  if (error) throw error;
-  await loadAll();
-}
-
-export async function addMenuDate(entry) {
-  const { error } = await sb.from('core_menu_plan').upsert(entry, { onConflict: 'service_date' });
-  if (error) throw error;
-  await loadAll();
 }
 
 let realtimeChannel = null;
@@ -305,7 +301,8 @@ export async function restoreBackupToCloud(payload) {
     ['core_transactions', 'id'],
     ['core_temp_logs', 'log_date'],
     ['core_purchase_orders', 'id'],
-    ['core_storage_tags', 'id']
+    ['core_storage_tags', 'id'],
+    ['core_cleaning_logs', 'period_key']
   ];
   for (const [table, conflictCol] of tables) {
     const rows = d[table];
