@@ -3,79 +3,102 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Salvation Army Kitchen — Core KMS</title>
+  <title>Salvation Army Butler — Kitchen Core KMS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <meta name="theme-color" content="#b91c1c" />
+  <meta name="theme-color" content="#991b1b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Kitchen Core" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
+    html { scroll-behavior: smooth; }
+    html.text-lg-mode { font-size: 112.5%; }
+    input:focus, select:focus { outline: 2px solid #b91c1c; outline-offset: 1px; }
     @page { size: letter portrait; margin: 0.45in; }
     @media print {
       body > *:not(#print-sheet) { display: none !important; }
       #print-sheet { display: block !important; background: #fff !important; color: #0f172a !important; }
       #print-sheet table { width: 100%; border-collapse: collapse; }
-      #print-sheet th, #print-sheet td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; font-size: 11px; }
+      #print-sheet th, #print-sheet td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; font-size: 10.5px; }
       #print-sheet th { background: #f1f5f9 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
-  <header class="bg-red-700 text-white shadow">
+<body class="bg-slate-100/80 text-slate-900 min-h-screen flex flex-col antialiased">
+  <header class="sticky top-0 z-40 bg-gradient-to-r from-red-900 via-red-700 to-red-800 text-white shadow-md border-b border-red-950/30">
     <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-lg font-bold tracking-tight">Salvation Army Butler — Kitchen Core</h1>
-        <p id="sync-status" class="text-xs text-red-100">Connecting to Supabase…</p>
+      <div class="flex items-center gap-3">
+        <div class="h-10 w-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-base tracking-tight shadow-inner">SA</div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight">Salvation Army Butler — Kitchen Core</h1>
+          <div class="flex items-center gap-1.5 text-xs text-red-100 mt-0.5">
+            <span id="sync-dot" class="inline-block h-2 w-2 rounded-full bg-amber-300"></span>
+            <span id="sync-status">Connecting to Supabase…</span>
+          </div>
+        </div>
       </div>
-      <nav class="flex flex-wrap gap-1.5" id="main-nav">
-        <button data-tab="inventory" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-white text-red-700">Inventory &amp; PO</button>
-        <button data-tab="menu" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Menu &amp; Served</button>
-        <button data-tab="eod" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">EOD Entry</button>
-        <button data-tab="tags" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Leftovers, Tags &amp; Waste</button>
-        <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Temps &amp; Cleaning</button>
-        <button id="btn-config" class="px-3 py-1.5 rounded text-sm font-semibold bg-red-950/60 hover:bg-red-950">⚙ Setup &amp; Backup</button>
+
+      <nav class="flex flex-wrap items-center gap-1.5" id="main-nav">
+        <button data-tab="inventory" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-white text-red-800 shadow-sm">Inventory &amp; PO</button>
+        <button data-tab="menu" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">Menu &amp; Served</button>
+        <button data-tab="eod" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">EOD Entry</button>
+        <button data-tab="tags" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">Leftovers, Tags &amp; Waste</button>
+        <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">Temps &amp; Cleaning</button>
+        <button id="btn-sync-now" title="Sync now with Supabase Cloud" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-600 shadow-sm">🔄 Sync</button>
+        <button id="btn-text-size" title="Toggle Bigger Text for Kitchen Tablet" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-950/40 hover:bg-red-950/70">A+</button>
+        <button id="btn-config" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-950/50 hover:bg-red-950/80">⚙ Setup</button>
       </nav>
     </div>
   </header>
 
   <main id="app" class="max-w-6xl w-full mx-auto px-4 py-5 flex-1"></main>
 
-  <div id="print-sheet" class="hidden"></div>
-  <div id="toast" class="fixed bottom-4 right-4 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50"></div>
+  <footer class="border-t border-slate-200 bg-white/80 text-[11px] text-slate-500">
+    <div class="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <span><strong>The Salvation Army</strong> · Butler Worship &amp; Service Center · 313 W. Cunningham St., Butler, PA</span>
+      <span>Kitchen Core KMS · Mon/Tue/Wed/Fri 11:30 AM–12:30 PM · Thu Prep &amp; Admin</span>
+    </div>
+  </footer>
 
-  <div id="config-modal" class="fixed inset-0 hidden bg-black/50 flex items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+  <div id="print-sheet" class="hidden"></div>
+  <div id="toast" class="fixed bottom-4 right-4 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-xl shadow-lg z-50"></div>
+
+  <div id="config-modal" class="fixed inset-0 hidden bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-slate-200">
       <div class="space-y-3">
-        <h2 class="text-base font-bold">Supabase Connection</h2>
-        <p class="text-xs text-slate-600">Saved locally in your browser. Find both in Supabase → Project Settings → API.</p>
+        <h2 class="text-base font-extrabold text-slate-900">Supabase Cloud Connection</h2>
+        <p class="text-xs text-slate-600">Saved locally on this device. Find both in Supabase → Project Settings → API.</p>
         <div>
           <label class="block text-xs font-semibold mb-1">Project URL</label>
-          <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border rounded px-3 py-2 text-sm" />
+          <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border rounded-lg px-3 py-2 text-sm" />
         </div>
         <div>
           <label class="block text-xs font-semibold mb-1">Publishable / Anon Key</label>
-          <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border rounded px-3 py-2 text-sm" />
+          <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border rounded-lg px-3 py-2 text-sm" />
         </div>
         <div class="flex justify-end gap-2">
-          <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded">Cancel</button>
-          <button id="cfg-save" class="px-4 py-1.5 text-sm font-semibold bg-red-700 text-white rounded">Save &amp; Connect</button>
+          <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded-lg hover:bg-slate-50">Cancel</button>
+          <button id="cfg-save" class="px-4 py-1.5 text-sm font-bold bg-red-700 hover:bg-red-800 text-white rounded-lg">Save &amp; Connect</button>
         </div>
       </div>
 
       <div class="border-t pt-3 space-y-2">
-        <h3 class="text-sm font-bold">Live Data Backup</h3>
-        <p class="text-xs text-slate-600">Downloads all inventory, recipes, menus, transactions, temp logs, POs, and tags as a JSON snapshot to your Downloads folder.</p>
-        <button id="btn-export-json" class="w-full py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded">⬇ Download Full JSON Backup</button>
+        <h3 class="text-sm font-bold text-slate-900">Cloud Backup &amp; Restore</h3>
+        <p class="text-xs text-slate-600">Export all 8 cloud tables to JSON for encrypted backups, or upload a saved snapshot to restore to Supabase.</p>
+        <button id="btn-export-json" class="w-full py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg">⬇ Download Full JSON Backup</button>
+        <label class="block w-full py-2 text-xs font-bold text-center bg-slate-100 hover:bg-slate-200 border rounded-lg cursor-pointer">
+          ⬆ Restore JSON Backup to Cloud
+          <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+        </label>
       </div>
     </div>
   </div>
 
   <script type="module">
-    import { initSupabase, loadAll, state, todayStr } from './js/state.js';
+    import { initSupabase, loadAll, startCloudSync, restoreBackupToCloud, state, todayStr } from './js/state.js';
     import { renderInventory } from './js/views/inventory.js';
     import { renderMenu } from './js/views/menu.js';
     import { renderEod } from './js/views/eod.js';
@@ -83,11 +106,33 @@
     import { renderTemps } from './js/views/temps.js';
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
     }
+
+    if (localStorage.getItem('core_lg_text') === '1') {
+      document.documentElement.classList.add('text-lg-mode');
+    }
+    document.getElementById('btn-text-size').onclick = () => {
+      const on = document.documentElement.classList.toggle('text-lg-mode');
+      localStorage.setItem('core_lg_text', on ? '1' : '0');
+      window.showToast(on ? 'Bigger tablet text enabled' : 'Standard text size restored');
+    };
 
     let currentTab = 'inventory';
     let eodTargetDate = null;
+
+    function updateStatusLine(connected = true) {
+      const statusEl = document.getElementById('sync-status');
+      const dot = document.getElementById('sync-dot');
+      if (!connected) {
+        dot.className = 'inline-block h-2 w-2 rounded-full bg-amber-300';
+        return;
+      }
+      dot.className = 'inline-block h-2 w-2 rounded-full bg-emerald-400';
+      const activeTags = state.tags.filter(t => t.status === 'ACTIVE').length;
+      const nowTime = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      statusEl.textContent = `Cloud Synced ${nowTime} · ${state.inventory.length} items · ${activeTags} active tags`;
+    }
 
     window.printSheet = (html) => {
       const sheet = document.getElementById('print-sheet');
@@ -98,7 +143,7 @@
     window.showToast = (msg, isErr = false) => {
       const t = document.getElementById('toast');
       t.textContent = msg;
-      t.className = `fixed bottom-4 right-4 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50 ${isErr ? 'bg-red-700' : 'bg-slate-900'}`;
+      t.className = `fixed bottom-4 right-4 text-white text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg z-50 ${isErr ? 'bg-red-700' : 'bg-slate-900'}`;
       t.classList.remove('hidden');
       clearTimeout(window._toastTimer);
       window._toastTimer = setTimeout(() => t.classList.add('hidden'), 3200);
@@ -109,7 +154,7 @@
       if (opts.date) eodTargetDate = opts.date;
       document.querySelectorAll('.nav-btn').forEach(b => {
         const active = b.dataset.tab === tab;
-        b.className = `nav-btn px-3 py-1.5 rounded text-sm font-semibold ${active ? 'bg-white text-red-700' : 'bg-red-800 hover:bg-red-900'}`;
+        b.className = `nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm transition ${active ? 'font-bold bg-white text-red-800 shadow-sm' : 'font-semibold bg-red-950/30 hover:bg-red-950/50 text-white'}`;
       });
       render();
     };
@@ -117,10 +162,10 @@
     window.render = () => {
       const el = document.getElementById('app');
       if (!state.connected) {
-        el.innerHTML = `<div class="bg-white border rounded-xl p-6 text-center max-w-md mx-auto mt-8 space-y-3">
-          <h2 class="font-bold text-base">Connect Your Supabase Project</h2>
-          <p class="text-sm text-slate-600">Click <strong>⚙ Setup &amp; Backup</strong> above and enter your Supabase URL and Publishable Key.</p>
-          <button onclick="document.getElementById('btn-config').click()" class="px-4 py-2 bg-red-700 text-white text-sm font-semibold rounded">Open Setup</button>
+        el.innerHTML = `<div class="bg-white border border-slate-200 rounded-2xl p-6 text-center max-w-md mx-auto mt-10 space-y-3 shadow-sm">
+          <h2 class="font-extrabold text-base">Connect Your Supabase Project</h2>
+          <p class="text-sm text-slate-600">Click <strong>⚙ Setup</strong> above and enter your Supabase URL and Publishable Key.</p>
+          <button onclick="document.getElementById('btn-config').click()" class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white text-sm font-bold rounded-lg">Open Setup</button>
         </div>`;
         return;
       }
@@ -134,6 +179,20 @@
     document.querySelectorAll('.nav-btn').forEach(btn =>
       btn.addEventListener('click', () => window.navigateTo(btn.dataset.tab))
     );
+
+    document.getElementById('btn-sync-now').onclick = async () => {
+      if (!state.connected) return;
+      try {
+        document.getElementById('sync-status').textContent = 'Checking cloud for updates…';
+        await loadAll();
+        updateStatusLine(true);
+        window.render();
+        window.showToast('Synced latest data from cloud!');
+      } catch (err) {
+        updateStatusLine(false);
+        window.showToast(err.message, true);
+      }
+    };
 
     const modal = document.getElementById('config-modal');
     document.getElementById('btn-config').onclick = () => {
@@ -173,21 +232,43 @@
       window.showToast('JSON backup downloaded to Downloads!');
     };
 
+    document.getElementById('input-import-json').onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const json = JSON.parse(text);
+        await restoreBackupToCloud(json);
+        modal.classList.add('hidden');
+        updateStatusLine(true);
+        window.render();
+        window.showToast('Backup restored and synced to Supabase cloud!');
+      } catch (err) {
+        window.showToast(`Restore failed: ${err.message}`, true);
+      }
+      e.target.value = '';
+    };
+
     async function boot() {
       const statusEl = document.getElementById('sync-status');
       if (!initSupabase()) {
-        statusEl.textContent = 'Not connected — click ⚙ Setup & Backup';
+        statusEl.textContent = 'Not connected — click ⚙ Setup';
+        updateStatusLine(false);
         window.render();
         return;
       }
       try {
         statusEl.textContent = 'Syncing core_* tables…';
         await loadAll();
-        const activeTags = state.tags.filter(t => t.status === 'ACTIVE').length;
-        statusEl.textContent = `Connected · ${state.inventory.length} items · ${activeTags} active tags`;
+        updateStatusLine(true);
         window.render();
+        startCloudSync(() => {
+          updateStatusLine(true);
+          window.render();
+        });
       } catch (err) {
         statusEl.textContent = 'Sync error — check Setup or SQL tables';
+        updateStatusLine(false);
         window.showToast(err.message, true);
         window.render();
       }

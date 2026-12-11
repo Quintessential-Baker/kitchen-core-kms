@@ -366,3 +366,30 @@ export async function updateRecipeIngredients(recipe_id, ingredients) {
   if (error) throw error;
   await loadAll();
 }
+
+export async function saveBlindAudit(entries, auditor = 'WC') {
+  const rows = [];
+  const affected = [];
+  for (const e of entries) {
+    const item = state.inventory.find(i => i.id === e.item_id);
+    if (!item) continue;
+    const expected = r2(item.on_hand);
+    const actual = r2(e.actual);
+    const delta = r2(actual - expected);
+    if (Math.abs(delta) < 0.01) continue;
+    rows.push({
+      service_date: todayStr(),
+      item_id: item.id,
+      tx_type: 'AUDIT_ADJ',
+      qty: delta,
+      note: `Blind Audit (${auditor}): ${expected} -> ${actual} ${item.unit}`
+    });
+    affected.push(item.id);
+  }
+  if (!rows.length) return 0;
+  const { error } = await sb.from('core_transactions').insert(rows);
+  if (error) throw error;
+  await loadAll();
+  await syncInventoryOnHand(affected);
+  return rows.length;
+}

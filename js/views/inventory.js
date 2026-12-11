@@ -1,4 +1,4 @@
-import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, addInventoryItem, todayStr } from '../state.js';
+import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, addInventoryItem, saveBlindAudit, r2, todayStr } from '../state.js';
 
 const ZONES = [
   'Walk-In Cooler',
@@ -9,9 +9,13 @@ const ZONES = [
   'Kitchen Dry Goods'
 ];
 
+let subTab = 'STOCK';
 let activeFilter = 'ALL';
 let searchTerm = '';
 let showAddForm = false;
+let auditZone = 'Walk-In Cooler';
+let auditDraft = {};
+let auditReview = null;
 
 function buildPoPrintHtml(vendor, lines, upcomingCount) {
   return `
@@ -61,9 +65,220 @@ function buildPoPrintHtml(vendor, lines, upcomingCount) {
   `;
 }
 
+function buildBlankAuditPrintHtml(zone, items) {
+  const rows = [];
+  const totalLines = Math.max(30, items.length);
+  for (let i = 0; i < totalLines; i++) {
+    const it = items[i];
+    rows.push(`
+      <tr>
+        <td style="width: 6%; text-align: center; color: #64748b;">${i + 1}</td>
+        <td style="width: 14%; font-family: monospace;">${it ? it.id : ''}</td>
+        <td style="width: 40%;"><strong>${it ? it.name : ''}</strong></td>
+        <td style="width: 14%;">${it ? it.unit : ''}</td>
+        <td style="width: 14%;"></td>
+        <td style="width: 12%;"></td>
+      </tr>
+    `);
+  }
+  return `
+    <div style="font-family: system-ui, sans-serif;">
+      <div style="border-bottom: 3px solid #b91c1c; padding-bottom: 6px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: flex-end;">
+        <div>
+          <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: #b91c1c;">The Salvation Army · Butler, PA · Weekly Physical Inventory</div>
+          <h1 style="font-size: 16px; font-weight: 800; margin: 2px 0 0;">Blind Physical Count Sheet — ${zone}</h1>
+        </div>
+        <div style="text-align: right; font-size: 10px; color: #475569;">
+          <div><strong>Date:</strong> ____ / ____ / 20____</div>
+          <div><strong>Counted By:</strong> _____________________</div>
+        </div>
+      </div>
+      <p style="font-size: 10px; color: #475569; margin: 0 0 8px;">Count actual physical stock on shelves without referencing system totals. Record partial units as decimals (.25, .5, .75).</p>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>SKU</th>
+            <th>Item Description</th>
+            <th>Unit</th>
+            <th>Actual Count</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>${rows.join('')}</tbody>
+      </table>
+      <div style="margin-top: 14px; display: flex; justify-content: space-between; font-size: 10px;">
+        <div>Auditor Signature: _____________________________</div>
+        <div>Manager Verification: _____________________________</div>
+      </div>
+    </div>
+  `;
+}
+
 export function renderInventory(el) {
   const po = computePoSuggestions();
   const ap = po.adaptiveByItem;
+
+  const topToggle = `
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4 bg-white border border-slate-200/80 rounded-xl p-3 shadow-sm">
+      <div class="flex flex-wrap gap-1.5">
+        <button data-inv-sub="STOCK" class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${subTab === 'STOCK' ? 'bg-red-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">📦 Living Stock &amp; Adaptive POs</button>
+        <button data-inv-sub="AUDIT" class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${subTab === 'AUDIT' ? 'bg-red-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">📋 Blind Physical Audit</button>
+      </div>
+      <span class="text-xs text-slate-500">${state.inventory.length} items across 6 storage zones</span>
+    </div>
+  `;
+
+  if (subTab === 'AUDIT') {
+    const zoneItems = state.inventory.filter(i => i.zone === auditZone);
+    const recentAudits = state.transactions.filter(t => t.tx_type === 'AUDIT_ADJ').slice(0, 20);
+
+    el.innerHTML = topToggle + `
+      <div class="grid lg:grid-cols-3 gap-5">
+        <section class="lg:col-span-2 bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-bold text-base">Blind Physical Count — ${auditZone}</h2>
+              <p class="text-xs text-slate-500">System on-hand numbers stay hidden for an unbiased count. Leave uncounted items blank.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <select id="audit-zone-sel" class="border rounded-lg px-2.5 py-1.5 text-xs font-bold bg-white">
+                ${ZONES.map(z => `<option value="${z}" ${z === auditZone ? 'selected' : ''}>${z}</option>`).join('')}
+              </select>
+              <button id="btn-print-blind" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 text-white rounded-lg hover:bg-slate-900">🖨 Print Blank 30-Line Sheet</button>
+            </div>
+          </div>
+
+          ${auditReview ? `
+            <div class="border border-amber-300 bg-amber-50 rounded-xl p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-sm text-amber-950">Variance Review (${auditReview.changes.length} adjustments found)</h3>
+                <button id="btn-cancel-review" class="text-xs font-semibold text-slate-600 underline">Back to Edit</button>
+              </div>
+              ${auditReview.changes.length ? `
+                <div class="divide-y divide-amber-200 text-xs max-h-60 overflow-y-auto">
+                  ${auditReview.changes.map(c => `
+                    <div class="py-1.5 flex items-center justify-between gap-2">
+                      <div><strong>${c.name}</strong> <span class="text-slate-600">(System: ${c.expected} → Counted: ${c.actual} ${c.unit})</span></div>
+                      <span class="font-bold ${c.delta < 0 ? 'text-red-700' : 'text-emerald-700'}">${c.delta > 0 ? '+' : ''}${c.delta} ${c.unit}</span>
+                    </div>
+                  `).join('')}
+                </div>
+                <button id="btn-commit-audit" class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm">✓ Reconcile &amp; Update Cloud Stock</button>
+              ` : '<p class="text-xs text-emerald-800 font-semibold">100% Match! All entered counts match system stock with zero variance.</p>'}
+            </div>
+          ` : ''}
+
+          <form id="blind-audit-form" class="space-y-3">
+            <div class="overflow-x-auto border rounded-lg">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-100 text-slate-600 uppercase">
+                  <tr>
+                    <th class="p-2">SKU</th>
+                    <th class="p-2">Item</th>
+                    <th class="p-2">Unit</th>
+                    <th class="p-2 text-right">Physical Count (Blind)</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y">
+                  ${zoneItems.map(it => `
+                    <tr class="hover:bg-slate-50">
+                      <td class="p-2 font-mono text-slate-500">${it.id}</td>
+                      <td class="p-2 font-semibold">${it.name}</td>
+                      <td class="p-2 text-slate-500">${it.unit}</td>
+                      <td class="p-2 text-right">
+                        <input type="number" step="0.25" min="0" data-audit-id="${it.id}" value="${auditDraft[it.id] ?? ''}" placeholder="—" class="w-24 border rounded-lg px-2 py-1 text-xs text-right bg-white font-semibold" />
+                      </td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="4" class="p-4 text-center text-slate-500">No items assigned to this zone yet.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div class="flex items-center gap-2 text-xs">
+                <span class="font-semibold text-slate-600">Auditor Initials:</span>
+                <input id="audit-by" value="WC" class="w-16 border rounded-lg px-2 py-1.5 text-xs font-bold text-center" />
+              </div>
+              <div class="flex gap-2">
+                <button type="button" id="btn-clear-audit" class="px-3 py-2 text-xs font-semibold border rounded-lg hover:bg-slate-50">Clear Inputs</button>
+                <button type="submit" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shadow-sm">Check Variance &amp; Reconcile →</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <section class="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm">
+          <h3 class="font-bold text-sm mb-2">Recent Audit Variances (${recentAudits.length})</h3>
+          <p class="text-[11px] text-slate-500 mb-3">Every reconciled count logs an AUDIT_ADJ variance entry to keep POs free of ghost inventory.</p>
+          <div class="divide-y max-h-[520px] overflow-y-auto text-xs">
+            ${recentAudits.map(a => {
+              const inv = state.inventory.find(i => i.id === a.item_id);
+              const pos = Number(a.qty) >= 0;
+              return `
+                <div class="py-2 flex justify-between gap-2">
+                  <div>
+                    <div class="font-semibold">${inv ? inv.name : a.item_id}</div>
+                    <div class="text-[11px] text-slate-500">${a.service_date} · ${a.note || 'Audit adjustment'}</div>
+                  </div>
+                  <span class="font-bold whitespace-nowrap ${pos ? 'text-emerald-700' : 'text-red-700'}">${pos ? '+' : ''}${a.qty}</span>
+                </div>
+              `;
+            }).join('') || '<p class="text-slate-500">No blind audit adjustments recorded yet.</p>'}
+          </div>
+        </section>
+      </div>
+    `;
+
+    el.querySelectorAll('[data-inv-sub]').forEach(b => b.onclick = () => { subTab = b.dataset.invSub; renderInventory(el); });
+    el.querySelector('#audit-zone-sel').onchange = (e) => { auditZone = e.target.value; auditReview = null; renderInventory(el); };
+    el.querySelector('#btn-print-blind').onclick = () => window.printSheet(buildBlankAuditPrintHtml(auditZone, zoneItems));
+    el.querySelectorAll('[data-audit-id]').forEach(inp => {
+      inp.oninput = () => { auditDraft[inp.dataset.auditId] = inp.value; };
+    });
+    el.querySelector('#btn-clear-audit').onclick = () => { auditDraft = {}; auditReview = null; renderInventory(el); };
+
+    const cancelRev = el.querySelector('#btn-cancel-review');
+    if (cancelRev) cancelRev.onclick = () => { auditReview = null; renderInventory(el); };
+
+    const commitBtn = el.querySelector('#btn-commit-audit');
+    if (commitBtn) {
+      commitBtn.onclick = async () => {
+        try {
+          const count = await saveBlindAudit(auditReview.entries, auditReview.auditor);
+          auditDraft = {};
+          auditReview = null;
+          window.showToast(`Reconciled ${count} item(s) — Living Stock & POs updated!`);
+          renderInventory(el);
+        } catch (err) { window.showToast(err.message, true); }
+      };
+    }
+
+    el.querySelector('#blind-audit-form').onsubmit = (e) => {
+      e.preventDefault();
+      const entries = [];
+      const changes = [];
+      el.querySelectorAll('[data-audit-id]').forEach(inp => {
+        if (inp.value === '' || isNaN(inp.value)) return;
+        const actual = r2(inp.value);
+        const item = state.inventory.find(i => i.id === inp.dataset.auditId);
+        if (!item) return;
+        entries.push({ item_id: item.id, actual });
+        const delta = r2(actual - r2(item.on_hand));
+        if (Math.abs(delta) >= 0.01) {
+          changes.push({ name: item.name, expected: r2(item.on_hand), actual, delta, unit: item.unit });
+        }
+      });
+      if (!entries.length) {
+        window.showToast('Enter at least one physical count first.', true);
+        return;
+      }
+      auditReview = { entries, changes, auditor: el.querySelector('#audit-by').value.trim() || 'WC' };
+      renderInventory(el);
+    };
+    return;
+  }
+
   const lowCount = state.inventory.filter(i => {
     const target = ap[i.id]?.adaptivePar || 0;
     return target > 0 && Number(i.on_hand) < target;
@@ -82,42 +297,42 @@ export function renderInventory(el) {
     return i.zone === activeFilter;
   });
 
-  el.innerHTML = `
+  el.innerHTML = topToggle + `
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-      <div class="bg-white border rounded-xl p-3">
-        <div class="text-xs text-slate-500">Total Tracked Items</div>
-        <div class="text-2xl font-bold">${state.inventory.length}</div>
+      <div class="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Total Tracked Items</div>
+        <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${state.inventory.length}</div>
       </div>
-      <div class="bg-white border rounded-xl p-3">
-        <div class="text-xs text-slate-500">Needs Restock (&lt; Adaptive Par)</div>
-        <div class="text-2xl font-bold text-amber-600">${lowCount}</div>
+      <div class="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Needs Restock (&lt; Adaptive Par)</div>
+        <div class="text-2xl font-extrabold text-amber-600 mt-0.5">${lowCount}</div>
       </div>
-      <div class="bg-white border rounded-xl p-3">
-        <div class="text-xs text-slate-500">Out of Stock</div>
-        <div class="text-2xl font-bold text-red-600">${outCount}</div>
+      <div class="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Out of Stock</div>
+        <div class="text-2xl font-extrabold text-red-600 mt-0.5">${outCount}</div>
       </div>
-      <div class="bg-white border rounded-xl p-3">
-        <div class="text-xs text-slate-500">Upcoming Planned Days</div>
-        <div class="text-2xl font-bold text-slate-800">${po.upcomingCount}</div>
+      <div class="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Upcoming Planned Days</div>
+        <div class="text-2xl font-extrabold text-slate-800 mt-0.5">${po.upcomingCount}</div>
       </div>
     </div>
 
-    <section class="bg-white border rounded-xl p-4 mb-5">
+    <section class="bg-white border border-slate-200/80 rounded-xl p-4 mb-5 shadow-sm">
       <div class="mb-3">
         <h2 class="font-bold text-base">Learning Adaptive PO Suggestions</h2>
         <p class="text-xs text-slate-500">Only suggests items needed for upcoming Planned Menus, verified 30-day usage burn, or locked Manual Pars (unused items auto-zero).</p>
       </div>
       <div class="grid md:grid-cols-2 gap-4">
         ${Object.entries(po.byVendor).map(([vendor, lines]) => `
-          <div class="border rounded-lg p-3 bg-slate-50">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <h3 class="font-bold text-sm">${vendor} (${lines.length} items)</h3>
+          <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <h3 class="font-bold text-sm text-slate-900">${vendor} <span class="text-slate-500 font-normal">(${lines.length} items)</span></h3>
               <div class="flex gap-1.5">
-                <button data-print-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-slate-800 text-white rounded hover:bg-slate-900">🖨 Print PO</button>
-                <button data-save-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-red-700 text-white rounded hover:bg-red-800">Save Draft PO</button>
+                <button data-print-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-slate-800 text-white rounded-lg hover:bg-slate-900">🖨 Print PO</button>
+                <button data-save-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-red-700 text-white rounded-lg hover:bg-red-800">Save Draft PO</button>
               </div>
             </div>
-            <div class="max-h-56 overflow-y-auto divide-y text-xs">
+            <div class="max-h-56 overflow-y-auto divide-y divide-slate-200/80 text-xs">
               ${lines.map(l => `
                 <div class="py-1.5 flex items-center justify-between gap-2">
                   <div>
@@ -131,11 +346,11 @@ export function renderInventory(el) {
               `).join('')}
             </div>
           </div>
-        `).join('') || '<p class="text-sm text-emerald-700">All active and planned items are covered—no orders needed right now.</p>'}
+        `).join('') || '<p class="text-sm text-emerald-700 font-medium">All active and planned items are covered—no orders needed right now.</p>'}
       </div>
     </section>
 
-    <section class="bg-white border rounded-xl p-4">
+    <section class="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div class="flex flex-wrap gap-1.5">
           ${[
@@ -149,36 +364,36 @@ export function renderInventory(el) {
             ['SALAD', '🥗 Salad Bar'],
             ['LOW', 'Low / Out']
           ].map(([val, label]) => `
-            <button data-filter="${val}" class="px-2.5 py-1 rounded text-xs font-semibold ${activeFilter === val ? 'bg-slate-900 text-white' : 'bg-slate-100 hover:bg-slate-200'}">${label}</button>
+            <button data-filter="${val}" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition ${activeFilter === val ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${label}</button>
           `).join('')}
         </div>
         <div class="flex items-center gap-2">
-          <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, zone…" class="border rounded px-3 py-1.5 text-xs w-44" />
-          <button id="btn-toggle-add-item" class="px-3 py-1.5 rounded text-xs font-bold bg-red-700 text-white hover:bg-red-800">${showAddForm ? 'Close' : '+ New Item'}</button>
+          <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, zone…" class="border rounded-lg px-3 py-1.5 text-xs w-44" />
+          <button id="btn-toggle-add-item" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-700 text-white hover:bg-red-800">${showAddForm ? 'Close' : '+ New Item'}</button>
         </div>
       </div>
 
       ${showAddForm ? `
-        <form id="add-item-form" class="border rounded-lg p-3 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-2 text-xs">
-          <input id="ni-id" required placeholder="SKU / ID (e.g., KC-101)" class="border rounded px-2 py-1.5 bg-white" />
-          <input id="ni-name" required placeholder="Item Name" class="border rounded px-2 py-1.5 bg-white sm:col-span-2" />
-          <input id="ni-unit" required placeholder="Unit (cases, cans, bags, tubs)" class="border rounded px-2 py-1.5 bg-white" />
-          <select id="ni-zone" class="border rounded px-2 py-1.5 bg-white">
+        <form id="add-item-form" class="border rounded-xl p-3 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-2 text-xs">
+          <input id="ni-id" required placeholder="SKU / ID (e.g., KC-101)" class="border rounded-lg px-2 py-1.5 bg-white" />
+          <input id="ni-name" required placeholder="Item Name" class="border rounded-lg px-2 py-1.5 bg-white sm:col-span-2" />
+          <input id="ni-unit" required placeholder="Unit (cases, cans, bags, tubs)" class="border rounded-lg px-2 py-1.5 bg-white" />
+          <select id="ni-zone" class="border rounded-lg px-2 py-1.5 bg-white">
             ${ZONES.map(z => `<option value="${z}">${z}</option>`).join('')}
           </select>
-          <select id="ni-vendor" class="border rounded px-2 py-1.5 bg-white">
+          <select id="ni-vendor" class="border rounded-lg px-2 py-1.5 bg-white">
             <option value="Jordan Banana">Jordan Banana</option>
             <option value="Marberger Dairy">Marberger Dairy</option>
           </select>
-          <input id="ni-qty" type="number" step="0.25" min="0" value="0" placeholder="On Hand" class="border rounded px-2 py-1.5 bg-white" />
-          <input id="ni-par" type="number" step="0.25" min="0" value="0" placeholder="Manual Par (0 = Auto)" class="border rounded px-2 py-1.5 bg-white" />
-          <select id="ni-bay" class="border rounded px-2 py-1.5 bg-white sm:col-span-2">
+          <input id="ni-qty" type="number" step="0.25" min="0" value="0" placeholder="On Hand" class="border rounded-lg px-2 py-1.5 bg-white" />
+          <input id="ni-par" type="number" step="0.25" min="0" value="0" placeholder="Manual Par (0 = Auto)" class="border rounded-lg px-2 py-1.5 bg-white" />
+          <select id="ni-bay" class="border rounded-lg px-2 py-1.5 bg-white sm:col-span-2">
             <option value="">Not a Salad Bar item</option>
             <option value="Bay 1">Salad Bar: Bay 1</option>
             <option value="Bay 2">Salad Bar: Bay 2</option>
             <option value="Dressings">Salad Bar: Dressings</option>
           </select>
-          <button type="submit" class="sm:col-span-2 py-1.5 bg-slate-900 text-white font-bold rounded hover:bg-slate-800">Save New Inventory Item</button>
+          <button type="submit" class="sm:col-span-2 py-1.5 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800">Save New Inventory Item</button>
         </form>
       ` : ''}
 
@@ -202,11 +417,11 @@ export function renderInventory(el) {
               return `
                 <tr class="hover:bg-slate-50">
                   <td class="p-2">
-                    <div class="font-semibold">${item.name}</div>
+                    <div class="font-semibold text-slate-900">${item.name}</div>
                     <div class="text-[11px] text-slate-500">${item.id} · ${item.vendor}</div>
                   </td>
                   <td class="p-2">
-                    <select data-move-zone="${item.id}" class="border rounded px-1.5 py-0.5 text-[11px] bg-white">
+                    <select data-move-zone="${item.id}" class="border rounded-md px-1.5 py-0.5 text-[11px] bg-white">
                       ${ZONES.map(z => `<option value="${z}" ${item.zone === z ? 'selected' : ''}>${z}</option>`).join('')}
                     </select>
                     ${item.salad_bar_bay ? `<span class="inline-block ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">${item.salad_bar_bay}</span>` : ''}
@@ -218,8 +433,8 @@ export function renderInventory(el) {
                   </td>
                   <td class="p-2"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${badge}">${status}</span></td>
                   <td class="p-2 text-right space-x-1 whitespace-nowrap">
-                    <button data-receive="${item.id}" class="px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">+ Receive</button>
-                    <button data-edit="${item.id}" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200">Edit Base/Par</button>
+                    <button data-receive="${item.id}" class="px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">+ Receive</button>
+                    <button data-edit="${item.id}" class="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200">Edit Base/Par</button>
                   </td>
                 </tr>
               `;
@@ -230,6 +445,7 @@ export function renderInventory(el) {
     </section>
   `;
 
+  el.querySelectorAll('[data-inv-sub]').forEach(b => b.onclick = () => { subTab = b.dataset.invSub; renderInventory(el); });
   el.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { activeFilter = b.dataset.filter; renderInventory(el); });
   el.querySelector('#inv-search').oninput = (e) => { searchTerm = e.target.value; renderInventory(el); };
   el.querySelector('#btn-toggle-add-item').onclick = () => { showAddForm = !showAddForm; renderInventory(el); };
