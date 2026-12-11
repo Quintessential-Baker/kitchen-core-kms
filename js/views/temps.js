@@ -19,6 +19,62 @@ function isOk(val, rule) {
   return n >= 135;
 }
 
+function buildTempPrintHtml(date, data, isBlank = false) {
+  return `
+    <div style="font-family: system-ui, sans-serif;">
+      <div style="border-bottom: 3px solid #b91c1c; padding-bottom: 8px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
+        <div>
+          <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #b91c1c;">The Salvation Army · Butler, PA · ServSafe / HACCP</div>
+          <h1 style="font-size: 18px; font-weight: 800; margin: 2px 0 0;">${isBlank ? 'Blank Daily Temperature Clipboard Sheet' : `Daily Temperature Log — ${date}`}</h1>
+        </div>
+        <div style="text-align: right; font-size: 11px; color: #475569;">
+          <div><strong>Date:</strong> ${isBlank ? '____ / ____ / 20____' : date}</div>
+          <div><strong>Logged By:</strong> ${isBlank ? '_____________________' : (data?.logged_by || '—')}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 42%;">Equipment / Station</th>
+            <th style="width: 14%;">Target</th>
+            <th style="width: 14%;">Temp (°F)</th>
+            <th style="width: 14%;">Status</th>
+            <th style="width: 16%;">Initials</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${UNITS.map(u => {
+            const val = isBlank ? '' : data?.[u.key];
+            const hasVal = val !== null && val !== undefined && val !== '';
+            const ok = isOk(val, u.rule);
+            return `
+              <tr>
+                <td><strong>${u.label}</strong></td>
+                <td>${u.target}</td>
+                <td style="font-weight: 700;">${hasVal ? `${val}°F` : ''}</td>
+                <td style="font-weight: 700; color: ${!hasVal ? '#475569' : ok ? '#047857' : '#b91c1c'};">
+                  ${isBlank ? '☐ PASS  ☐ FIX' : (hasVal ? (ok ? 'PASS' : 'ALERT') : '—')}
+                </td>
+                <td></td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+
+      <div style="margin-top: 14px; border: 1px solid #cbd5e1; padding: 10px; min-height: 58px; font-size: 11px;">
+        <strong>Corrective Action / Notes:</strong>
+        <div style="margin-top: 4px;">${isBlank ? '' : (data?.notes || 'None')}</div>
+      </div>
+
+      <div style="margin-top: 18px; font-size: 10px; color: #475569;">
+        Danger Zone: 41°F–135°F · Cold Hold ≤ 41°F · Freezer ≤ 0°F · Hot Hold ≥ 135°F · Cook/Reheat ≥ 165°F.
+      </div>
+    </div>
+  `;
+}
+
 let logDate = todayStr();
 
 export function renderTemps(el) {
@@ -32,7 +88,11 @@ export function renderTemps(el) {
             <h2 class="font-bold text-base">Daily Temperature Log</h2>
             <p class="text-xs text-slate-500">Pick any today or past date. Out-of-range temps flag automatically.</p>
           </div>
-          <input id="temp-date" type="date" value="${logDate}" class="border rounded px-3 py-1.5 text-sm font-semibold" />
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input id="temp-date" type="date" value="${logDate}" class="border rounded px-3 py-1.5 text-sm font-semibold" />
+            <button type="button" id="btn-print-temp" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 text-white rounded hover:bg-slate-900">🖨 Print Log</button>
+            <button type="button" id="btn-print-blank-temp" class="px-3 py-1.5 text-xs font-semibold bg-slate-100 border rounded hover:bg-slate-200">🖨 Blank Sheet</button>
+          </div>
         </div>
 
         <div class="grid sm:grid-cols-2 gap-3">
@@ -87,6 +147,8 @@ export function renderTemps(el) {
 
   el.querySelector('#temp-date').onchange = (e) => { logDate = e.target.value; renderTemps(el); };
   el.querySelectorAll('[data-pick-temp]').forEach(row => row.onclick = () => { logDate = row.dataset.pickTemp; renderTemps(el); });
+  el.querySelector('#btn-print-temp').onclick = () => window.printSheet(buildTempPrintHtml(logDate, existing, false));
+  el.querySelector('#btn-print-blank-temp').onclick = () => window.printSheet(buildTempPrintHtml(logDate, null, true));
 
   el.querySelector('#temp-form').onsubmit = async (e) => {
     e.preventDefault();

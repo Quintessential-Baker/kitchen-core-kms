@@ -1,7 +1,57 @@
-import { state, computePoSuggestions, logDelivery, updateBaseline, saveDraftPO } from '../state.js';
+import { state, computePoSuggestions, logDelivery, updateBaseline, saveDraftPO, todayStr } from '../state.js';
 
 let activeFilter = 'ALL';
 let searchTerm = '';
+
+function buildPoPrintHtml(vendor, lines, upcomingCount) {
+  return `
+    <div style="font-family: system-ui, sans-serif;">
+      <div style="border-bottom: 3px solid #b91c1c; padding-bottom: 8px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
+        <div>
+          <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #b91c1c;">The Salvation Army · Butler, PA (313 W. Cunningham St.)</div>
+          <h1 style="font-size: 18px; font-weight: 800; margin: 2px 0 0;">Purchase Order Requisition — ${vendor}</h1>
+        </div>
+        <div style="text-align: right; font-size: 11px; color: #475569;">
+          <div><strong>Date:</strong> ${todayStr()}</div>
+          <div><strong>Covers:</strong> ${upcomingCount} Upcoming Service Days</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 12%;">SKU</th>
+            <th style="width: 34%;">Item</th>
+            <th style="width: 12%;">On Hand</th>
+            <th style="width: 10%;">Par</th>
+            <th style="width: 12%;">Menu Need</th>
+            <th style="width: 14%;">Order Qty</th>
+            <th style="width: 6%;">Rec'd</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${lines.map(l => `
+            <tr>
+              <td style="font-family: monospace;">${l.id}</td>
+              <td><strong>${l.name}</strong>${l.salad_bar_bay ? ` <span style="font-size:10px;color:#047857;">(${l.salad_bar_bay})</span>` : ''}</td>
+              <td>${l.on_hand} ${l.unit}</td>
+              <td>${l.par}</td>
+              <td>${l.plannedNeed}</td>
+              <td style="font-weight: 800; color: #b91c1c;">${l.orderQty} ${l.unit}</td>
+              <td style="text-align: center;">☐</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+
+      <div style="margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; font-size: 11px;">
+        <div>Prepared By: _______________________</div>
+        <div>Approved By: _______________________</div>
+        <div>Date Ordered: ______________________</div>
+      </div>
+    </div>
+  `;
+}
 
 export function renderInventory(el) {
   const po = computePoSuggestions();
@@ -47,9 +97,12 @@ export function renderInventory(el) {
       <div class="grid md:grid-cols-2 gap-4">
         ${Object.entries(po.byVendor).map(([vendor, lines]) => `
           <div class="border rounded-lg p-3 bg-slate-50">
-            <div class="flex items-center justify-between mb-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <h3 class="font-bold text-sm">${vendor} (${lines.length} items)</h3>
-              <button data-save-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-red-700 text-white rounded hover:bg-red-800">Save Draft PO</button>
+              <div class="flex gap-1.5">
+                <button data-print-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-slate-800 text-white rounded hover:bg-slate-900">🖨 Print PO</button>
+                <button data-save-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-red-700 text-white rounded hover:bg-red-800">Save Draft PO</button>
+              </div>
             </div>
             <div class="max-h-56 overflow-y-auto divide-y text-xs">
               ${lines.map(l => `
@@ -152,6 +205,11 @@ export function renderInventory(el) {
       window.showToast(`Updated ${item.name} baseline & par`);
       renderInventory(el);
     } catch (e) { window.showToast(e.message, true); }
+  });
+
+  el.querySelectorAll('[data-print-po]').forEach(b => b.onclick = () => {
+    const vendor = b.dataset.printPo;
+    window.printSheet(buildPoPrintHtml(vendor, po.byVendor[vendor] || [], po.upcomingCount));
   });
 
   el.querySelectorAll('[data-save-po]').forEach(b => b.onclick = async () => {

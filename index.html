@@ -6,6 +6,16 @@
   <title>Salvation Army Kitchen — Core KMS</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @page { size: letter portrait; margin: 0.45in; }
+    @media print {
+      body > *:not(#print-sheet) { display: none !important; }
+      #print-sheet { display: block !important; background: #fff !important; color: #0f172a !important; }
+      #print-sheet table { width: 100%; border-collapse: collapse; }
+      #print-sheet th, #print-sheet td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; font-size: 11px; }
+      #print-sheet th { background: #f1f5f9 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
   <header class="bg-red-700 text-white shadow">
@@ -25,6 +35,8 @@
   </header>
 
   <main id="app" class="max-w-6xl w-full mx-auto px-4 py-5 flex-1"></main>
+
+  <div id="print-sheet" class="hidden"></div>
 
   <div id="toast" class="fixed bottom-4 right-4 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50"></div>
 
@@ -56,6 +68,12 @@
 
     let currentTab = 'inventory';
     let eodTargetDate = null;
+
+    window.printSheet = (html) => {
+      const sheet = document.getElementById('print-sheet');
+      sheet.innerHTML = html;
+      window.print();
+    };
 
     window.showToast = (msg, isErr = false) => {
       const t = document.getElementById('toast');
