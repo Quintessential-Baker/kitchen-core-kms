@@ -1,4 +1,4 @@
-import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, logSentPO, addInventoryItem, saveBlindAudit, r2, todayStr } from '../state.js';
+import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, dispatchVendorOrderEmail, addInventoryItem, saveBlindAudit, r2, todayStr } from '../state.js';
 
 const ZONES = [
   'Walk-In Cooler',
@@ -343,7 +343,7 @@ export function renderInventory(el) {
         <h2 class="font-bold text-base">Learning Adaptive PO Suggestions</h2>
         <p class="text-xs text-slate-500">Only suggests items needed for upcoming Planned Menus, verified 30-day usage burn, or locked Manual Pars (unused items auto-zero).</p>
       </div>
-      <div class="grid md:grid-cols-2 gap-4">
+      <div class="grid ${Object.keys(po.byVendor).length > 1 ? 'md:grid-cols-2' : 'grid-cols-1'} gap-4">
         ${Object.entries(po.byVendor).map(([vendor, lines]) => `
           <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
@@ -396,26 +396,52 @@ export function renderInventory(el) {
       </div>
 
       ${showAddForm ? `
-        <form id="add-item-form" class="border rounded-xl p-3 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-2 text-xs">
-          <input id="ni-id" required placeholder="SKU / ID (e.g., KC-101)" class="border rounded-lg px-2 py-1.5 bg-white" />
-          <input id="ni-name" required placeholder="Item Name" class="border rounded-lg px-2 py-1.5 bg-white sm:col-span-2" />
-          <input id="ni-unit" required placeholder="Unit (cases, cans, bags, tubs)" class="border rounded-lg px-2 py-1.5 bg-white" />
-          <select id="ni-zone" class="border rounded-lg px-2 py-1.5 bg-white">
-            ${ZONES.map(z => `<option value="${z}">${z}</option>`).join('')}
-          </select>
-          <select id="ni-vendor" class="border rounded-lg px-2 py-1.5 bg-white">
-            <option value="Jordan Banana">Jordan Banana</option>
-            <option value="Marberger Dairy">Marberger Dairy</option>
-          </select>
-          <input id="ni-qty" type="number" step="0.25" min="0" value="0" placeholder="On Hand" class="border rounded-lg px-2 py-1.5 bg-white" />
-          <input id="ni-par" type="number" step="0.25" min="0" value="0" placeholder="Manual Par (0 = Auto)" class="border rounded-lg px-2 py-1.5 bg-white" />
-          <select id="ni-bay" class="border rounded-lg px-2 py-1.5 bg-white sm:col-span-2">
-            <option value="">Not a Salad Bar item</option>
-            <option value="Bay 1">Salad Bar: Bay 1</option>
-            <option value="Bay 2">Salad Bar: Bay 2</option>
-            <option value="Dressings">Salad Bar: Dressings</option>
-          </select>
-          <button type="submit" class="sm:col-span-2 py-1.5 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800">Save New Inventory Item</button>
+        <form id="add-item-form" class="border border-slate-200 rounded-xl p-3.5 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-3 text-xs">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">SKU / ID</label>
+            <input id="ni-id" required placeholder="e.g., KC-101" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Item Name</label>
+            <input id="ni-name" required placeholder="e.g., Diced Tomatoes" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Unit</label>
+            <input id="ni-unit" required placeholder="cases, cans, bags" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Storage Zone</label>
+            <select id="ni-zone" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+              ${ZONES.map(z => `<option value="${z}">${z}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Vendor</label>
+            <select id="ni-vendor" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+              <option value="Jordan Banana">Jordan Banana</option>
+              <option value="Marberger Dairy">Marberger Dairy</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Starting On Hand</label>
+            <input id="ni-qty" type="number" step="0.25" min="0" value="0" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Manual Par (0 = Auto)</label>
+            <input id="ni-par" type="number" step="0.25" min="0" value="0" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Salad Bar Station (Optional)</label>
+            <select id="ni-bay" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+              <option value="">Not a Salad Bar item</option>
+              <option value="Bay 1">Salad Bar: Bay 1</option>
+              <option value="Bay 2">Salad Bar: Bay 2</option>
+              <option value="Dressings">Salad Bar: Dressings</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2 flex items-end">
+            <button type="submit" class="w-full py-2 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800 shadow-sm">Save New Inventory Item</button>
+          </div>
         </form>
       ` : ''}
 
@@ -443,7 +469,7 @@ export function renderInventory(el) {
                     <div class="text-[11px] text-slate-500">${item.id} · ${item.vendor}</div>
                   </td>
                   <td class="p-2">
-                    <select data-move-zone="${item.id}" class="border rounded-md px-1.5 py-0.5 text-[11px] bg-white">
+                    <select data-move-zone="${item.id}" class="w-36 border border-slate-300 rounded-md px-1.5 py-1 text-[11px] bg-white">
                       ${ZONES.map(z => `<option value="${z}" ${item.zone === z ? 'selected' : ''}>${z}</option>`).join('')}
                     </select>
                     ${item.salad_bar_bay ? `<span class="inline-block ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">${item.salad_bar_bay}</span>` : ''}
@@ -546,18 +572,9 @@ export function renderInventory(el) {
   el.querySelectorAll('[data-email-po]').forEach(b => b.onclick = async () => {
     const vendor = b.dataset.emailPo;
     const lines = po.byVendor[vendor] || [];
-    const to = (localStorage.getItem('core_order_emails') || DEFAULT_ORDER_EMAILS).trim();
-    const mode = localStorage.getItem('core_mail_mode') || 'mailto';
-    const { subject, body } = buildOrderEmail(vendor, lines, po.upcomingCount);
-    try { await navigator.clipboard.writeText(`${subject}\n\n${body}`); } catch (_) {}
-    if (mode === 'gmail') {
-      const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-      window.open(url, '_blank');
-    } else {
-      window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    }
-    try { await logSentPO(vendor, lines); } catch (_) {}
+    await dispatchVendorOrderEmail(vendor, lines, po.upcomingCount);
     window.showToast(`Opened ${vendor} order email & marked SENT for this week`);
+    window.render();
   });
 
   el.querySelectorAll('[data-print-po]').forEach(b => b.onclick = () => {

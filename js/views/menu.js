@@ -243,7 +243,7 @@ export function renderMenu(el) {
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 class="font-bold text-base">Service Menu Calendar</h2>
           <div class="flex flex-wrap gap-1.5">
-            ${[['2026-11', 'Nov 2026'], ['2026-12', 'Dec 2026'], ['2027-01', 'Jan 2027'], ['', 'All']].map(([val, lbl]) => `
+            ${[['2026-11', 'Nov 2026'], ['2026-12', 'Dec 2026'], ['2027-01', 'Jan 2027'], ['2027-02', 'Feb 2027'], ['', 'All']].map(([val, lbl]) => `
               <button data-month="${val}" class="px-2.5 py-1 rounded text-xs font-semibold ${monthFilter === val ? 'bg-slate-900 text-white' : 'bg-slate-100'}">${lbl}</button>
             `).join('')}
             <button id="btn-toggle-add-menu" class="px-2.5 py-1 rounded text-xs font-bold bg-red-700 text-white hover:bg-red-800">${showAddMenu ? 'Close' : '+ Add Date'}</button>
@@ -251,19 +251,36 @@ export function renderMenu(el) {
         </div>
 
         ${showAddMenu ? `
-          <form id="add-menu-form" class="border rounded-lg p-3 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-2 text-xs">
-            <input id="nm-date" type="date" required value="2027-01-04" class="border rounded px-2 py-1.5 bg-white" />
-            <select id="nm-recipe" class="border rounded px-2 py-1.5 bg-white sm:col-span-2">
-              <option value="">— Custom Meal / Leftovers / Closed —</option>
-              ${state.recipes.map(r => `<option value="${r.id}">${r.name}</option>`).join('')}
-            </select>
-            <input id="nm-portions" type="number" min="0" value="40" placeholder="Portions" class="border rounded px-2 py-1.5 bg-white" />
-            <input id="nm-title" placeholder="Custom Title (optional if recipe picked)" class="border rounded px-2 py-1.5 bg-white sm:col-span-2" />
-            <select id="nm-status" class="border rounded px-2 py-1.5 bg-white">
-              <option value="PLANNED">PLANNED</option>
-              <option value="CLOSED">CLOSED</option>
-            </select>
-            <button type="submit" class="py-1.5 bg-slate-900 text-white font-bold rounded hover:bg-slate-800">Save Date</button>
+          <form id="add-menu-form" class="border border-slate-200 rounded-xl p-3.5 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-3 text-xs">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Service Date</label>
+              <input id="nm-date" type="date" required value="2027-01-04" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Recipe</label>
+              <select id="nm-recipe" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+                <option value="">— Custom Meal / Leftovers / Closed —</option>
+                ${state.recipes.map(r => `<option value="${r.id}">${r.name}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Planned Portions</label>
+              <input id="nm-portions" type="number" min="0" value="40" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Custom Title (Optional)</label>
+              <input id="nm-title" placeholder="Leave blank to use recipe name" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Status</label>
+              <select id="nm-status" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+                <option value="PLANNED">PLANNED</option>
+                <option value="CLOSED">CLOSED</option>
+              </select>
+            </div>
+            <div class="flex items-end">
+              <button type="submit" class="w-full py-2 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800 shadow-sm">Save Date</button>
+            </div>
           </form>
         ` : ''}
 
@@ -307,7 +324,7 @@ export function renderMenu(el) {
           </label>
         </div>
 
-        <div class="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
+        <div class="space-y-2.5 lg:max-h-[72vh] overflow-y-auto pr-1">
           ${state.recipes.map(r => {
             const mult = scalePortions / (r.base_servings || 40);
             const isEd = editingRecipeId === r.id;

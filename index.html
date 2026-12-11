@@ -7,6 +7,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <meta name="theme-color" content="#991b1b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -14,9 +17,19 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
     html.text-lg-mode { font-size: 112.5%; }
-    input:focus, select:focus { outline: 2px solid #b91c1c; outline-offset: 1px; }
+    table, input[type="number"], .tabular-nums { font-variant-numeric: tabular-nums; }
+    input, select, textarea { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #b91c1c !important;
+      box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.16);
+    }
+    main section { border-color: rgba(203, 213, 225, 0.85); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+    main table thead th { letter-spacing: 0.03em; font-weight: 700; }
+    button { transition: background-color 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease; }
+    button:active { transform: scale(0.985); }
     @page { size: letter portrait; margin: 0.45in; }
     @media print {
       body > *:not(#print-sheet) { display: none !important; }
@@ -27,29 +40,34 @@
     }
   </style>
 </head>
-<body class="bg-slate-100/80 text-slate-900 min-h-screen flex flex-col antialiased">
-  <header class="sticky top-0 z-40 bg-gradient-to-r from-red-900 via-red-700 to-red-800 text-white shadow-md border-b border-red-950/30">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="h-10 w-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-base tracking-tight shadow-inner">SA</div>
-        <div>
-          <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight">Salvation Army Butler — Kitchen Core</h1>
-          <div class="flex items-center gap-1.5 text-xs text-red-100 mt-0.5">
-            <span id="sync-dot" class="inline-block h-2 w-2 rounded-full bg-amber-300"></span>
-            <span id="sync-status">Connecting to Supabase…</span>
+<body class="bg-slate-100/90 text-slate-900 min-h-screen flex flex-col antialiased">
+  <header class="sticky top-0 z-40 bg-gradient-to-r from-red-900 via-red-800 to-red-700 text-white shadow-md border-b border-red-950/40">
+    <div class="max-w-6xl mx-auto px-4 pt-3 pb-2.5 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="h-10 w-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-base tracking-tight shadow-inner shrink-0">SA</div>
+          <div class="min-w-0">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight truncate">Salvation Army Butler — Kitchen Core</h1>
+            <div class="flex items-center gap-1.5 text-xs text-red-100/90 mt-0.5">
+              <span id="sync-dot" class="inline-block h-2 w-2 rounded-full bg-amber-300 shrink-0"></span>
+              <span id="sync-status" class="truncate">Connecting to Supabase…</span>
+            </div>
           </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-sync-now" title="Sync now with Supabase Cloud" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm">🔄 Sync</button>
+          <button id="btn-text-size" title="Toggle Bigger Text for Kitchen Tablet" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white/15 hover:bg-white/25 border border-white/20 text-white">A+</button>
+          <button id="btn-config" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-950/55 hover:bg-red-950/80 border border-white/15 text-white">⚙ Setup</button>
         </div>
       </div>
 
-      <nav class="flex flex-wrap items-center gap-1.5" id="main-nav">
+      <nav class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/15" id="main-nav">
         <button data-tab="inventory" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-white text-red-800 shadow-sm">Inventory &amp; PO</button>
         <button data-tab="menu" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">Menu &amp; Served</button>
         <button data-tab="eod" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">EOD Entry</button>
         <button data-tab="tags" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">Leftovers, Tags &amp; Waste</button>
         <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-red-950/30 hover:bg-red-950/50 text-white">Temps &amp; Cleaning</button>
-        <button id="btn-sync-now" title="Sync now with Supabase Cloud" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-600 shadow-sm">🔄 Sync</button>
-        <button id="btn-text-size" title="Toggle Bigger Text for Kitchen Tablet" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-950/40 hover:bg-red-950/70">A+</button>
-        <button id="btn-config" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-950/50 hover:bg-red-950/80">⚙ Setup</button>
       </nav>
     </div>
   </header>
@@ -57,7 +75,7 @@
   <div id="order-banner" class="max-w-6xl w-full mx-auto px-4 pt-4 hidden"></div>
   <main id="app" class="max-w-6xl w-full mx-auto px-4 py-5 flex-1"></main>
 
-  <footer class="border-t border-slate-200 bg-white/80 text-[11px] text-slate-500">
+  <footer class="border-t border-slate-200 bg-white/90 text-[11px] text-slate-500">
     <div class="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
       <span><strong>The Salvation Army</strong> · Butler Worship &amp; Service Center · 313 W. Cunningham St., Butler, PA</span>
       <span>Kitchen Core KMS · Mon/Tue/Wed/Fri 11:30 AM–12:30 PM · Thu Prep &amp; Admin</span>
@@ -67,36 +85,36 @@
   <div id="print-sheet" class="hidden"></div>
   <div id="toast" class="fixed bottom-4 right-4 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-xl shadow-lg z-50"></div>
 
-  <div id="config-modal" class="fixed inset-0 hidden bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-slate-200">
+  <div id="config-modal" class="fixed inset-0 hidden bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 space-y-4 border border-slate-200">
       <div class="space-y-3">
         <h2 class="text-base font-extrabold text-slate-900">Supabase Cloud Connection</h2>
         <p class="text-xs text-slate-600">Saved locally on this device. Find both in Supabase → Project Settings → API.</p>
         <div>
-          <label class="block text-xs font-semibold mb-1">Project URL</label>
-          <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          <label class="block text-xs font-semibold mb-1 text-slate-700">Project URL</label>
+          <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
         </div>
         <div>
-          <label class="block text-xs font-semibold mb-1">Publishable / Anon Key</label>
-          <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border rounded-lg px-3 py-2 text-sm" />
+          <label class="block text-xs font-semibold mb-1 text-slate-700">Publishable / Anon Key</label>
+          <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
         </div>
         <div class="border-t pt-3 space-y-2">
           <h3 class="text-sm font-bold text-slate-900">Order Request Email Recipients</h3>
           <div>
-            <label class="block text-xs font-semibold mb-1">To (comma-separated)</label>
-            <input id="cfg-order-emails" type="text" placeholder="amy.tebay@use.salvationarmy.org, darlene.means@use.salvationarmy.org" class="w-full border rounded-lg px-3 py-2 text-xs" />
+            <label class="block text-xs font-semibold mb-1 text-slate-700">To (comma-separated)</label>
+            <input id="cfg-order-emails" type="text" placeholder="amy.tebay@use.salvationarmy.org, darlene.means@use.salvationarmy.org" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs" />
           </div>
           <div>
-            <label class="block text-xs font-semibold mb-1">Open Email Using</label>
-            <select id="cfg-mail-mode" class="w-full border rounded-lg px-3 py-2 text-xs bg-white">
+            <label class="block text-xs font-semibold mb-1 text-slate-700">Open Email Using</label>
+            <select id="cfg-mail-mode" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white">
               <option value="mailto">Default Mail App (Apple Mail / iPad)</option>
               <option value="gmail">Gmail Web (Browser Tab)</option>
             </select>
           </div>
         </div>
-        <div class="flex justify-end gap-2">
-          <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded-lg hover:bg-slate-50">Cancel</button>
-          <button id="cfg-save" class="px-4 py-1.5 text-sm font-bold bg-red-700 hover:bg-red-800 text-white rounded-lg">Save &amp; Connect</button>
+        <div class="flex justify-end gap-2 pt-1">
+          <button id="cfg-cancel" class="px-3.5 py-1.5 text-sm font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Cancel</button>
+          <button id="cfg-save" class="px-4 py-1.5 text-sm font-bold bg-red-700 hover:bg-red-800 text-white rounded-lg shadow-sm">Save &amp; Connect</button>
         </div>
       </div>
 
@@ -104,7 +122,7 @@
         <h3 class="text-sm font-bold text-slate-900">Cloud Backup &amp; Restore</h3>
         <p class="text-xs text-slate-600">Export all 8 cloud tables to JSON for encrypted backups, or upload a saved snapshot to restore to Supabase.</p>
         <button id="btn-export-json" class="w-full py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg">⬇ Download Full JSON Backup</button>
-        <label class="block w-full py-2 text-xs font-bold text-center bg-slate-100 hover:bg-slate-200 border rounded-lg cursor-pointer">
+        <label class="block w-full py-2 text-xs font-bold text-center bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer">
           ⬆ Restore JSON Backup to Cloud
           <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
         </label>
@@ -136,14 +154,20 @@
     let currentTab = 'inventory';
     let eodTargetDate = null;
 
+    function isUserEditing() {
+      const modalOpen = !document.getElementById('config-modal').classList.contains('hidden');
+      const tag = document.activeElement?.tagName;
+      return modalOpen || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    }
+
     function updateStatusLine(connected = true) {
       const statusEl = document.getElementById('sync-status');
       const dot = document.getElementById('sync-dot');
       if (!connected) {
-        dot.className = 'inline-block h-2 w-2 rounded-full bg-amber-300';
+        dot.className = 'inline-block h-2 w-2 rounded-full bg-amber-300 shrink-0';
         return;
       }
-      dot.className = 'inline-block h-2 w-2 rounded-full bg-emerald-400';
+      dot.className = 'inline-block h-2 w-2 rounded-full bg-emerald-400 shrink-0';
       const activeTags = state.tags.filter(t => t.status === 'ACTIVE').length;
       const nowTime = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       statusEl.textContent = `Cloud Synced ${nowTime} · ${state.inventory.length} items · ${activeTags} active tags`;
@@ -252,15 +276,15 @@
     document.getElementById('btn-config').onclick = () => {
       document.getElementById('cfg-url').value = localStorage.getItem('core_sb_url') || '';
       document.getElementById('cfg-key').value = localStorage.getItem('core_sb_key') || '';
-      document.getElementById('cfg-order-emails').value = localStorage.getItem('core_order_emails') || DEFAULT_ORDER_EMAILS;
+      document.getElementById('cfg-order-emails').value = localStorage.getItem('core_order_emails') || state.settings?.order_emails || DEFAULT_ORDER_EMAILS;
       document.getElementById('cfg-mail-mode').value = localStorage.getItem('core_mail_mode') || 'mailto';
       modal.classList.remove('hidden');
     };
     document.getElementById('cfg-cancel').onclick = () => modal.classList.add('hidden');
     document.getElementById('cfg-save').onclick = async () => {
+      const emails = document.getElementById('cfg-order-emails').value.trim() || DEFAULT_ORDER_EMAILS;
       localStorage.setItem('core_sb_url', document.getElementById('cfg-url').value.trim());
       localStorage.setItem('core_sb_key', document.getElementById('cfg-key').value.trim());
-      const emails = document.getElementById('cfg-order-emails').value.trim() || DEFAULT_ORDER_EMAILS;
       localStorage.setItem('core_order_emails', emails);
       localStorage.setItem('core_mail_mode', document.getElementById('cfg-mail-mode').value || 'mailto');
       modal.classList.add('hidden');
@@ -324,7 +348,7 @@
         window.render();
         startCloudSync(() => {
           updateStatusLine(true);
-          window.render();
+          if (!isUserEditing()) window.render();
         });
       } catch (err) {
         statusEl.textContent = 'Sync error — check Setup or SQL tables';
