@@ -24,6 +24,7 @@ export function renderEod(el, targetDate = null) {
     return {
       item_id: ing.item_id,
       name: inv ? inv.name : ing.item_id,
+      zone: inv ? inv.zone : '',
       unit: ing.unit,
       qty: saved ? Math.abs(saved.qty) : r2(ing.qty * scale)
     };
@@ -41,7 +42,7 @@ export function renderEod(el, targetDate = null) {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="font-bold text-base">End-of-Day (EOD) Entry — Past or Today</h2>
-            <p class="text-xs text-slate-500">Inventory deducts from Cooked portions; Leftovers calculate from Cooked − Served.</p>
+            <p class="text-xs text-slate-500">Inventory auto-deducts from Cooked portions across all 6 storage zones; Leftovers calculate from Cooked − Served.</p>
           </div>
           <select id="eod-date" class="border rounded px-3 py-2 text-sm font-semibold">
             ${openDays.map(d => `
@@ -74,27 +75,37 @@ export function renderEod(el, targetDate = null) {
           </label>
           <select id="eod-tag-zone" class="border rounded px-2 py-1 text-xs bg-white">
             <option value="Walk-In Cooler">Walk-In Cooler (7 days)</option>
-            <option value="Walk-In Freezer">Walk-In Freezer (30 days)</option>
             <option value="Kitchen Cooler">Kitchen Cooler (7 days)</option>
+            <option value="Walk-In Freezer">Walk-In Freezer (30 days)</option>
+            <option value="Kitchen Freezer">Kitchen Freezer (30 days)</option>
           </select>
         </div>
       </section>
 
-      <section class="bg-white border rounded-xl p-4">
-        <h3 class="font-bold text-sm mb-2">1. Main Meal Ingredients Pulled</h3>
+      <section class="bg-white border rounded-xl p-4 space-y-3">
+        <h3 class="font-bold text-sm">1. Main Meal Ingredients Pulled (Auto-Deducted)</h3>
         ${mainIngredients.length ? `
           <div class="grid sm:grid-cols-2 gap-2.5">
             ${mainIngredients.map(m => `
               <div class="flex items-center justify-between border rounded-lg p-2.5 bg-slate-50">
                 <div>
                   <div class="text-xs font-semibold">${m.name}</div>
-                  <div class="text-[11px] text-slate-500">${m.unit}</div>
+                  <div class="text-[11px] text-slate-500">${m.zone ? `${m.zone} · ` : ''}${m.unit}</div>
                 </div>
                 <input type="number" step="0.25" min="0" data-main-item="${m.item_id}" value="${m.qty}" class="w-20 border rounded px-2 py-1 text-xs text-right bg-white" />
               </div>
             `).join('')}
           </div>
-        ` : `<p class="text-xs text-slate-500">No linked recipe on this date (Leftovers / Custom meal). Log any Salad Bar usage below.</p>`}
+        ` : `<p class="text-xs text-slate-500">No linked recipe on this date (Leftovers / Custom meal). Log any extra kitchen or Salad Bar pulls below.</p>`}
+
+        <div class="pt-2 border-t flex flex-wrap items-center gap-2 text-xs">
+          <span class="font-semibold text-slate-600">Extra Pull (Any Zone):</span>
+          <select id="eod-extra-item" class="border rounded px-2 py-1.5 text-xs flex-1 min-w-[200px] bg-white">
+            <option value="">— None —</option>
+            ${state.inventory.map(i => `<option value="${i.id}">[${i.zone}] ${i.name} (${i.on_hand} ${i.unit})</option>`).join('')}
+          </select>
+          <input id="eod-extra-qty" type="number" step="0.25" min="0" placeholder="Qty" class="w-20 border rounded px-2 py-1.5 text-xs text-right bg-white" />
+        </div>
       </section>
 
       <section class="bg-white border rounded-xl p-4 space-y-4">
@@ -111,7 +122,7 @@ export function renderEod(el, targetDate = null) {
                 <div class="flex items-center justify-between gap-2 border rounded-lg p-2 text-xs">
                   <div class="min-w-0">
                     <div class="font-semibold truncate">${item.name}</div>
-                    <div class="text-[11px] text-slate-500">On hand: ${item.on_hand} ${item.unit}</div>
+                    <div class="text-[11px] text-slate-500">${item.zone} · On hand: ${item.on_hand} ${item.unit}</div>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                     <input type="number" step="0.25" min="0" placeholder="Used" data-sb-use="${item.id}" value="${txVal(item.id, 'SALAD_BAR_USE')}" class="w-16 border rounded px-1.5 py-1 text-xs text-right" />
@@ -125,7 +136,7 @@ export function renderEod(el, targetDate = null) {
       </section>
 
       <div class="flex items-center justify-between">
-        <button type="button" onclick="window.navigateTo('temps')" class="text-xs font-semibold text-slate-600 underline">Log Temps for This Day →</button>
+        <button type="button" onclick="window.navigateTo('temps')" class="text-xs font-semibold text-slate-600 underline">Log Temps &amp; Cleaning for This Day →</button>
         <button type="submit" class="px-5 py-2.5 bg-red-700 hover:bg-red-800 text-white text-sm font-bold rounded-lg shadow">
           Save EOD &amp; Recalculate Inventory + POs
         </button>
@@ -149,6 +160,13 @@ export function renderEod(el, targetDate = null) {
       const q = Number(inp.value);
       if (q > 0) txRows.push({ item_id: inp.dataset.mainItem, tx_type: 'EOD_USE', qty: q, note: day?.title || 'Main Meal' });
     });
+
+    const extraId = el.querySelector('#eod-extra-item').value;
+    const extraQty = Number(el.querySelector('#eod-extra-qty').value || 0);
+    if (extraId && extraQty > 0) {
+      txRows.push({ item_id: extraId, tx_type: 'EOD_USE', qty: extraQty, note: 'Extra Kitchen Pull' });
+    }
+
     el.querySelectorAll('[data-sb-use]').forEach(inp => {
       const q = Number(inp.value);
       if (q > 0) txRows.push({ item_id: inp.dataset.sbUse, tx_type: 'SALAD_BAR_USE', qty: q, note: 'Salad Bar' });

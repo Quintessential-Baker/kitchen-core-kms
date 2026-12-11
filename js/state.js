@@ -354,3 +354,15 @@ export async function restoreBackupToCloud(payload) {
   }
   await loadAll();
 }
+
+export async function updateItemZone(item_id, zone) {
+  const { error } = await sb.from('core_inventory').update({ zone }).eq('id', item_id);
+  if (error) throw error;
+  await loadAll();
+}
+
+export async function updateRecipeIngredients(recipe_id, ingredients) {
+  const { error } = await sb.from('core_recipes').update({ ingredients }).eq('id', recipe_id);
+  if (error) throw error;
+  await loadAll();
+}

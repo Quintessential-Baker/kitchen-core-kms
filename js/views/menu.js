@@ -1,10 +1,11 @@
-import { state, r2, addMenuDate, todayStr } from '../state.js';
+import { state, r2, addMenuDate, updateRecipeIngredients, todayStr } from '../state.js';
 
 let subTab = 'CALENDAR';
 let monthFilter = '2026-12';
 let suggestMonth = '2027-01';
 let scalePortions = 40;
 let showAddMenu = false;
+let editingRecipeId = null;
 
 function getOpenServiceDates(ym) {
   const [y, m] = ym.split('-').map(Number);
@@ -13,8 +14,7 @@ function getOpenServiceDates(ym) {
   const dates = [];
   for (let d = 1; d <= lastDay; d++) {
     const dt = new Date(y, m - 1, d, 12, 0, 0);
-    const dow = dt.getDay();
-    if ([1, 2, 3, 5].includes(dow)) {
+    if ([1, 2, 3, 5].includes(dt.getDay())) {
       const ds = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       if (!taken.has(ds)) dates.push(ds);
     }
@@ -52,16 +52,9 @@ function computeFifoSuggestions(targetYm) {
 
     let urgency = 0;
     let badge = '';
-    if (tagMatch) {
-      urgency = 35;
-      badge = `Tag: use by ${tagMatch.use_by_date}`;
-    } else if (isPerishable) {
-      urgency = 25;
-      badge = 'Perishable FIFO';
-    } else if (isSurplus) {
-      urgency = 15;
-      badge = `Surplus (${free} ${item.unit})`;
-    }
+    if (tagMatch) { urgency = 35; badge = `Tag: use by ${tagMatch.use_by_date}`; }
+    else if (isPerishable) { urgency = 25; badge = `Perishable (${item.zone})`; }
+    else if (isSurplus) { urgency = 15; badge = `Surplus (${free} ${item.unit})`; }
     if (urgency > 0) fifoItems.push({ item, free, comm, urgency, badge });
   }
   fifoItems.sort((a, b) => b.urgency - a.urgency);
@@ -128,7 +121,7 @@ export function renderMenu(el) {
   const topToggle = `
     <div class="flex flex-wrap items-center justify-between gap-2 mb-4 bg-white border rounded-xl p-3">
       <div class="flex flex-wrap gap-1.5">
-        <button data-menu-sub="CALENDAR" class="px-3 py-1.5 rounded text-xs font-bold ${subTab === 'CALENDAR' ? 'bg-red-700 text-white' : 'bg-slate-100 hover:bg-slate-200'}">📅 Menu Calendar &amp; Scaler</button>
+        <button data-menu-sub="CALENDAR" class="px-3 py-1.5 rounded text-xs font-bold ${subTab === 'CALENDAR' ? 'bg-red-700 text-white' : 'bg-slate-100 hover:bg-slate-200'}">📅 Menu Calendar &amp; Recipes</button>
         <button data-menu-sub="FIFO" class="px-3 py-1.5 rounded text-xs font-bold ${subTab === 'FIFO' ? 'bg-red-700 text-white' : 'bg-slate-100 hover:bg-slate-200'}">🧠 FIFO Menu Suggestions</button>
       </div>
       ${subTab === 'FIFO' ? `
@@ -307,7 +300,7 @@ export function renderMenu(el) {
 
       <section class="bg-white border rounded-xl p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <h2 class="font-bold text-base">Recipe Scaler</h2>
+          <h2 class="font-bold text-base">Recipe Scaler &amp; Links</h2>
           <label class="text-xs font-semibold flex items-center gap-1.5">
             Portions:
             <input id="rec-scale" type="number" min="10" max="200" step="5" value="${scalePortions}" class="w-16 border rounded px-2 py-1 text-xs" />
@@ -317,23 +310,39 @@ export function renderMenu(el) {
         <div class="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
           ${state.recipes.map(r => {
             const mult = scalePortions / (r.base_servings || 40);
+            const isEd = editingRecipeId === r.id;
             return `
               <div class="border rounded-lg p-3 bg-slate-50">
-                <div class="font-bold text-xs">${r.name}</div>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="font-bold text-xs">${r.name}</div>
+                  <button data-edit-rec="${r.id}" class="text-[11px] font-semibold text-red-700 hover:underline">${isEd ? 'Done' : 'Link Stock'}</button>
+                </div>
                 <p class="text-[11px] text-slate-500 mb-2">${r.notes || ''}</p>
                 <ul class="space-y-1 text-xs">
-                  ${(r.ingredients || []).map(ing => {
+                  ${(r.ingredients || []).map((ing, idx) => {
                     const inv = state.inventory.find(i => i.id === ing.item_id);
                     const need = r2(Number(ing.qty) * mult);
                     const ok = !inv || inv.on_hand >= need;
                     return `
-                      <li class="flex justify-between">
-                        <span>${inv ? inv.name : ing.item_id}</span>
-                        <span class="font-semibold ${ok ? 'text-slate-700' : 'text-red-600'}">${need} ${ing.unit}</span>
+                      <li class="flex justify-between items-center gap-1">
+                        <span class="truncate">${inv ? `${inv.name} <span class="text-[10px] text-slate-400">(${inv.zone})</span>` : ing.item_id}</span>
+                        <span class="flex items-center gap-1.5 shrink-0">
+                          <span class="font-semibold ${ok ? 'text-slate-700' : 'text-red-600'}">${need} ${ing.unit}</span>
+                          ${isEd ? `<button data-del-ing="${r.id}:${idx}" class="text-red-600 font-bold px-1 hover:bg-red-100 rounded">×</button>` : ''}
+                        </span>
                       </li>
                     `;
                   }).join('')}
                 </ul>
+                ${isEd ? `
+                  <form data-add-ing-form="${r.id}" class="mt-2 pt-2 border-t flex gap-1 text-[11px]">
+                    <select name="item_id" required class="border rounded px-1.5 py-1 flex-1 bg-white min-w-0">
+                      ${state.inventory.map(i => `<option value="${i.id}">[${i.zone}] ${i.name} (${i.unit})</option>`).join('')}
+                    </select>
+                    <input name="qty" type="number" step="0.25" min="0.25" required placeholder="Qty/${r.base_servings || 40}" class="w-16 border rounded px-1.5 py-1 bg-white" />
+                    <button type="submit" class="px-2 py-1 bg-slate-900 text-white font-bold rounded">+</button>
+                  </form>
+                ` : ''}
               </div>
             `;
           }).join('')}
@@ -347,6 +356,40 @@ export function renderMenu(el) {
   el.querySelector('#rec-scale').onchange = (e) => { scalePortions = Math.max(1, Number(e.target.value) || 40); renderMenu(el); };
   el.querySelector('#btn-toggle-add-menu').onclick = () => { showAddMenu = !showAddMenu; renderMenu(el); };
   el.querySelectorAll('[data-eod-date]').forEach(b => b.onclick = () => window.navigateTo('eod', { date: b.dataset.eodDate }));
+  el.querySelectorAll('[data-edit-rec]').forEach(b => b.onclick = () => {
+    editingRecipeId = editingRecipeId === b.dataset.editRec ? null : b.dataset.editRec;
+    renderMenu(el);
+  });
+
+  el.querySelectorAll('[data-del-ing]').forEach(b => b.onclick = async () => {
+    const [recId, idxStr] = b.dataset.delIng.split(':');
+    const rec = state.recipes.find(r => r.id === recId);
+    if (!rec) return;
+    const next = (rec.ingredients || []).filter((_, i) => i !== Number(idxStr));
+    try {
+      await updateRecipeIngredients(recId, next);
+      window.showToast('Removed ingredient link');
+      renderMenu(el);
+    } catch (err) { window.showToast(err.message, true); }
+  });
+
+  el.querySelectorAll('[data-add-ing-form]').forEach(f => {
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const recId = f.dataset.addIngForm;
+      const rec = state.recipes.find(r => r.id === recId);
+      const itemId = f.querySelector('[name="item_id"]').value;
+      const qty = Number(f.querySelector('[name="qty"]').value);
+      const inv = state.inventory.find(i => i.id === itemId);
+      if (!rec || !inv || !qty) return;
+      const next = [...(rec.ingredients || []), { item_id: inv.id, qty, unit: inv.unit }];
+      try {
+        await updateRecipeIngredients(recId, next);
+        window.showToast(`Linked ${inv.name} (${inv.zone}) to ${rec.name}`);
+        renderMenu(el);
+      } catch (err) { window.showToast(err.message, true); }
+    };
+  });
 
   const addForm = el.querySelector('#add-menu-form');
   if (addForm) {

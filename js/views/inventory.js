@@ -1,4 +1,13 @@
-import { state, computePoSuggestions, logDelivery, updateBaseline, saveDraftPO, addInventoryItem, todayStr } from '../state.js';
+import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, addInventoryItem, todayStr } from '../state.js';
+
+const ZONES = [
+  'Walk-In Cooler',
+  'Walk-In Freezer',
+  'Stockroom',
+  'Kitchen Cooler',
+  'Kitchen Freezer',
+  'Kitchen Dry Goods'
+];
 
 let activeFilter = 'ALL';
 let searchTerm = '';
@@ -62,7 +71,7 @@ export function renderInventory(el) {
   const outCount = state.inventory.filter(i => Number(i.on_hand) <= 0).length;
 
   const filtered = state.inventory.filter(i => {
-    const matchText = !searchTerm || `${i.name} ${i.id} ${i.vendor}`.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchText = !searchTerm || `${i.name} ${i.id} ${i.vendor} ${i.zone}`.toLowerCase().includes(searchTerm.toLowerCase());
     if (!matchText) return false;
     if (activeFilter === 'ALL') return true;
     if (activeFilter === 'LOW') {
@@ -131,9 +140,12 @@ export function renderInventory(el) {
         <div class="flex flex-wrap gap-1.5">
           ${[
             ['ALL', 'All'],
-            ['Walk-In Cooler', 'Cooler'],
-            ['Walk-In Freezer', 'Freezer'],
+            ['Walk-In Cooler', 'Walk-In Cooler'],
+            ['Walk-In Freezer', 'Walk-In Freezer'],
             ['Stockroom', 'Stockroom'],
+            ['Kitchen Cooler', 'Kitchen Cooler'],
+            ['Kitchen Freezer', 'Kitchen Freezer'],
+            ['Kitchen Dry Goods', 'Kitchen Dry'],
             ['SALAD', '🥗 Salad Bar'],
             ['LOW', 'Low / Out']
           ].map(([val, label]) => `
@@ -141,20 +153,18 @@ export function renderInventory(el) {
           `).join('')}
         </div>
         <div class="flex items-center gap-2">
-          <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, vendor…" class="border rounded px-3 py-1.5 text-xs w-48" />
+          <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, zone…" class="border rounded px-3 py-1.5 text-xs w-44" />
           <button id="btn-toggle-add-item" class="px-3 py-1.5 rounded text-xs font-bold bg-red-700 text-white hover:bg-red-800">${showAddForm ? 'Close' : '+ New Item'}</button>
         </div>
       </div>
 
       ${showAddForm ? `
         <form id="add-item-form" class="border rounded-lg p-3 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-2 text-xs">
-          <input id="ni-id" required placeholder="SKU / ID (e.g., STK-201)" class="border rounded px-2 py-1.5 bg-white" />
+          <input id="ni-id" required placeholder="SKU / ID (e.g., KC-101)" class="border rounded px-2 py-1.5 bg-white" />
           <input id="ni-name" required placeholder="Item Name" class="border rounded px-2 py-1.5 bg-white sm:col-span-2" />
-          <input id="ni-unit" required placeholder="Unit (cases, cans, bags)" class="border rounded px-2 py-1.5 bg-white" />
+          <input id="ni-unit" required placeholder="Unit (cases, cans, bags, tubs)" class="border rounded px-2 py-1.5 bg-white" />
           <select id="ni-zone" class="border rounded px-2 py-1.5 bg-white">
-            <option value="Stockroom">Stockroom</option>
-            <option value="Walk-In Cooler">Walk-In Cooler</option>
-            <option value="Walk-In Freezer">Walk-In Freezer</option>
+            ${ZONES.map(z => `<option value="${z}">${z}</option>`).join('')}
           </select>
           <select id="ni-vendor" class="border rounded px-2 py-1.5 bg-white">
             <option value="Jordan Banana">Jordan Banana</option>
@@ -177,7 +187,7 @@ export function renderInventory(el) {
           <thead class="bg-slate-100 text-slate-600 uppercase">
             <tr>
               <th class="p-2">Item</th>
-              <th class="p-2">Zone / Station</th>
+              <th class="p-2">Storage Zone</th>
               <th class="p-2">On Hand</th>
               <th class="p-2">Adaptive Par</th>
               <th class="p-2">Status</th>
@@ -196,8 +206,10 @@ export function renderInventory(el) {
                     <div class="text-[11px] text-slate-500">${item.id} · ${item.vendor}</div>
                   </td>
                   <td class="p-2">
-                    <div>${item.zone}</div>
-                    ${item.salad_bar_bay ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Salad Bar: ${item.salad_bar_bay}</span>` : ''}
+                    <select data-move-zone="${item.id}" class="border rounded px-1.5 py-0.5 text-[11px] bg-white">
+                      ${ZONES.map(z => `<option value="${z}" ${item.zone === z ? 'selected' : ''}>${z}</option>`).join('')}
+                    </select>
+                    ${item.salad_bar_bay ? `<span class="inline-block ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">${item.salad_bar_bay}</span>` : ''}
                   </td>
                   <td class="p-2 font-bold">${item.on_hand} ${item.unit}</td>
                   <td class="p-2">
@@ -211,7 +223,7 @@ export function renderInventory(el) {
                   </td>
                 </tr>
               `;
-            }).join('')}
+            }).join('') || '<tr><td colspan="6" class="p-4 text-center text-slate-500">No items in this zone yet. Use <strong>+ New Item</strong> or move an item here with the zone dropdown.</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -221,6 +233,16 @@ export function renderInventory(el) {
   el.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { activeFilter = b.dataset.filter; renderInventory(el); });
   el.querySelector('#inv-search').oninput = (e) => { searchTerm = e.target.value; renderInventory(el); };
   el.querySelector('#btn-toggle-add-item').onclick = () => { showAddForm = !showAddForm; renderInventory(el); };
+
+  el.querySelectorAll('[data-move-zone]').forEach(sel => {
+    sel.onchange = async () => {
+      try {
+        await updateItemZone(sel.dataset.moveZone, sel.value);
+        window.showToast(`Moved item to ${sel.value}`);
+        renderInventory(el);
+      } catch (err) { window.showToast(err.message, true); }
+    };
+  });
 
   const addForm = el.querySelector('#add-item-form');
   if (addForm) {
