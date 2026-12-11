@@ -245,3 +245,15 @@ export function computePoSuggestions() {
   }
   return { upcomingCount: upcomingDays.length, byVendor };
 }
+
+export async function addInventoryItem(item) {
+  const { error } = await sb.from('core_inventory').insert(item);
+  if (error) throw error;
+  await loadAll();
+}
+
+export async function addMenuDate(entry) {
+  const { error } = await sb.from('core_menu_plan').upsert(entry, { onConflict: 'service_date' });
+  if (error) throw error;
+  await loadAll();
+}

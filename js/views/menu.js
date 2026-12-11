@@ -1,7 +1,8 @@
-import { state, r2 } from '../state.js';
+import { state, r2, addMenuDate } from '../state.js';
 
 let monthFilter = '2026-12';
 let scalePortions = 40;
+let showAddMenu = false;
 
 export function renderMenu(el) {
   const days = state.menu.filter(m => !monthFilter || m.service_date.startsWith(monthFilter));
@@ -11,12 +12,30 @@ export function renderMenu(el) {
       <section class="lg:col-span-2 bg-white border rounded-xl p-4">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 class="font-bold text-base">Service Menu Calendar</h2>
-          <div class="flex gap-1.5">
-            ${[['2026-11', 'Nov 2026'], ['2026-12', 'Dec 2026'], ['', 'All']].map(([val, lbl]) => `
+          <div class="flex flex-wrap gap-1.5">
+            ${[['2026-11', 'Nov 2026'], ['2026-12', 'Dec 2026'], ['2027-01', 'Jan 2027'], ['', 'All']].map(([val, lbl]) => `
               <button data-month="${val}" class="px-2.5 py-1 rounded text-xs font-semibold ${monthFilter === val ? 'bg-slate-900 text-white' : 'bg-slate-100'}">${lbl}</button>
             `).join('')}
+            <button id="btn-toggle-add-menu" class="px-2.5 py-1 rounded text-xs font-bold bg-red-700 text-white hover:bg-red-800">${showAddMenu ? 'Close' : '+ Add Date'}</button>
           </div>
         </div>
+
+        ${showAddMenu ? `
+          <form id="add-menu-form" class="border rounded-lg p-3 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-2 text-xs">
+            <input id="nm-date" type="date" required value="2027-01-04" class="border rounded px-2 py-1.5 bg-white" />
+            <select id="nm-recipe" class="border rounded px-2 py-1.5 bg-white sm:col-span-2">
+              <option value="">— Custom Meal / Leftovers / Closed —</option>
+              ${state.recipes.map(r => `<option value="${r.id}">${r.name}</option>`).join('')}
+            </select>
+            <input id="nm-portions" type="number" min="0" value="40" placeholder="Portions" class="border rounded px-2 py-1.5 bg-white" />
+            <input id="nm-title" placeholder="Custom Title (optional if recipe picked)" class="border rounded px-2 py-1.5 bg-white sm:col-span-2" />
+            <select id="nm-status" class="border rounded px-2 py-1.5 bg-white">
+              <option value="PLANNED">PLANNED</option>
+              <option value="CLOSED">CLOSED</option>
+            </select>
+            <button type="submit" class="py-1.5 bg-slate-900 text-white font-bold rounded hover:bg-slate-800">Save Date</button>
+          </form>
+        ` : ''}
 
         <div class="divide-y">
           ${days.map(d => {
@@ -45,7 +64,7 @@ export function renderMenu(el) {
                 ` : ''}
               </div>
             `;
-          }).join('')}
+          }).join('') || '<p class="text-xs text-slate-500 py-4">No dates scheduled in this month yet. Click <strong>+ Add Date</strong> above.</p>'}
         </div>
       </section>
 
@@ -88,5 +107,32 @@ export function renderMenu(el) {
 
   el.querySelectorAll('[data-month]').forEach(b => b.onclick = () => { monthFilter = b.dataset.month; renderMenu(el); });
   el.querySelector('#rec-scale').onchange = (e) => { scalePortions = Math.max(1, Number(e.target.value) || 40); renderMenu(el); };
+  el.querySelector('#btn-toggle-add-menu').onclick = () => { showAddMenu = !showAddMenu; renderMenu(el); };
   el.querySelectorAll('[data-eod-date]').forEach(b => b.onclick = () => window.navigateTo('eod', { date: b.dataset.eodDate }));
+
+  const addForm = el.querySelector('#add-menu-form');
+  if (addForm) {
+    addForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const recipeId = el.querySelector('#nm-recipe').value || null;
+      const rec = recipeId ? state.recipes.find(r => r.id === recipeId) : null;
+      const customTitle = el.querySelector('#nm-title').value.trim();
+      const status = el.querySelector('#nm-status').value;
+      const title = customTitle || (rec ? rec.name : (status === 'CLOSED' ? 'Closed' : 'Leftovers'));
+      const dt = el.querySelector('#nm-date').value;
+      try {
+        await addMenuDate({
+          service_date: dt,
+          recipe_id: status === 'CLOSED' ? null : recipeId,
+          title,
+          status,
+          planned_portions: status === 'CLOSED' ? 0 : Number(el.querySelector('#nm-portions').value || 40)
+        });
+        monthFilter = dt.slice(0, 7);
+        showAddMenu = false;
+        window.showToast(`Scheduled ${dt} — PO suggestions updated!`);
+        renderMenu(el);
+      } catch (err) { window.showToast(err.message, true); }
+    };
+  }
 }

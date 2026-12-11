@@ -1,7 +1,8 @@
-import { state, computePoSuggestions, logDelivery, updateBaseline, saveDraftPO, todayStr } from '../state.js';
+import { state, computePoSuggestions, logDelivery, updateBaseline, saveDraftPO, addInventoryItem, todayStr } from '../state.js';
 
 let activeFilter = 'ALL';
 let searchTerm = '';
+let showAddForm = false;
 
 function buildPoPrintHtml(vendor, lines, upcomingCount) {
   return `
@@ -16,7 +17,6 @@ function buildPoPrintHtml(vendor, lines, upcomingCount) {
           <div><strong>Covers:</strong> ${upcomingCount} Upcoming Service Days</div>
         </div>
       </div>
-
       <table>
         <thead>
           <tr>
@@ -43,7 +43,6 @@ function buildPoPrintHtml(vendor, lines, upcomingCount) {
           `).join('')}
         </tbody>
       </table>
-
       <div style="margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; font-size: 11px;">
         <div>Prepared By: _______________________</div>
         <div>Approved By: _______________________</div>
@@ -88,11 +87,9 @@ export function renderInventory(el) {
     </div>
 
     <section class="bg-white border rounded-xl p-4 mb-5">
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div>
-          <h2 class="font-bold text-base">Auto-Recalculated PO Suggestions</h2>
-          <p class="text-xs text-slate-500">Combines current On-Hand, remaining Planned Menu BOM, Salad Bar burn rate, and Par floors.</p>
-        </div>
+      <div class="mb-3">
+        <h2 class="font-bold text-base">Auto-Recalculated PO Suggestions</h2>
+        <p class="text-xs text-slate-500">Combines current On-Hand, remaining Planned Menu BOM, Salad Bar burn rate, and Par floors.</p>
       </div>
       <div class="grid md:grid-cols-2 gap-4">
         ${Object.entries(po.byVendor).map(([vendor, lines]) => `
@@ -135,8 +132,37 @@ export function renderInventory(el) {
             <button data-filter="${val}" class="px-2.5 py-1 rounded text-xs font-semibold ${activeFilter === val ? 'bg-slate-900 text-white' : 'bg-slate-100 hover:bg-slate-200'}">${label}</button>
           `).join('')}
         </div>
-        <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, vendor…" class="border rounded px-3 py-1.5 text-xs w-56" />
+        <div class="flex items-center gap-2">
+          <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, vendor…" class="border rounded px-3 py-1.5 text-xs w-48" />
+          <button id="btn-toggle-add-item" class="px-3 py-1.5 rounded text-xs font-bold bg-red-700 text-white hover:bg-red-800">${showAddForm ? 'Close' : '+ New Item'}</button>
+        </div>
       </div>
+
+      ${showAddForm ? `
+        <form id="add-item-form" class="border rounded-lg p-3 mb-4 bg-slate-50 grid sm:grid-cols-4 gap-2 text-xs">
+          <input id="ni-id" required placeholder="SKU / ID (e.g., STK-201)" class="border rounded px-2 py-1.5 bg-white" />
+          <input id="ni-name" required placeholder="Item Name" class="border rounded px-2 py-1.5 bg-white sm:col-span-2" />
+          <input id="ni-unit" required placeholder="Unit (cases, cans, bags)" class="border rounded px-2 py-1.5 bg-white" />
+          <select id="ni-zone" class="border rounded px-2 py-1.5 bg-white">
+            <option value="Stockroom">Stockroom</option>
+            <option value="Walk-In Cooler">Walk-In Cooler</option>
+            <option value="Walk-In Freezer">Walk-In Freezer</option>
+          </select>
+          <select id="ni-vendor" class="border rounded px-2 py-1.5 bg-white">
+            <option value="Jordan Banana">Jordan Banana</option>
+            <option value="Marberger Dairy">Marberger Dairy</option>
+          </select>
+          <input id="ni-qty" type="number" step="0.25" min="0" value="0" placeholder="On Hand" class="border rounded px-2 py-1.5 bg-white" />
+          <input id="ni-par" type="number" step="0.25" min="0" value="2" placeholder="Par Level" class="border rounded px-2 py-1.5 bg-white" />
+          <select id="ni-bay" class="border rounded px-2 py-1.5 bg-white sm:col-span-2">
+            <option value="">Not a Salad Bar item</option>
+            <option value="Bay 1">Salad Bar: Bay 1</option>
+            <option value="Bay 2">Salad Bar: Bay 2</option>
+            <option value="Dressings">Salad Bar: Dressings</option>
+          </select>
+          <button type="submit" class="sm:col-span-2 py-1.5 bg-slate-900 text-white font-bold rounded hover:bg-slate-800">Save New Inventory Item</button>
+        </form>
+      ` : ''}
 
       <div class="overflow-x-auto">
         <table class="w-full text-xs text-left">
@@ -182,6 +208,32 @@ export function renderInventory(el) {
 
   el.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { activeFilter = b.dataset.filter; renderInventory(el); });
   el.querySelector('#inv-search').oninput = (e) => { searchTerm = e.target.value; renderInventory(el); };
+  el.querySelector('#btn-toggle-add-item').onclick = () => { showAddForm = !showAddForm; renderInventory(el); };
+
+  const addForm = el.querySelector('#add-item-form');
+  if (addForm) {
+    addForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const qty = Number(el.querySelector('#ni-qty').value || 0);
+      try {
+        await addInventoryItem({
+          id: el.querySelector('#ni-id').value.trim().toUpperCase(),
+          name: el.querySelector('#ni-name').value.trim(),
+          zone: el.querySelector('#ni-zone').value,
+          vendor: el.querySelector('#ni-vendor').value,
+          unit: el.querySelector('#ni-unit').value.trim(),
+          baseline_qty: qty,
+          on_hand: qty,
+          par: Number(el.querySelector('#ni-par').value || 0),
+          cadence: 'Monthly',
+          salad_bar_bay: el.querySelector('#ni-bay').value || null
+        });
+        showAddForm = false;
+        window.showToast('Added new inventory item!');
+        renderInventory(el);
+      } catch (err) { window.showToast(err.message, true); }
+    };
+  }
 
   el.querySelectorAll('[data-receive]').forEach(b => b.onclick = async () => {
     const item = state.inventory.find(i => i.id === b.dataset.receive);
