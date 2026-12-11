@@ -1,4 +1,4 @@
-import { state, saveEodEntry, r2 } from '../state.js';
+import { state, saveEodEntry, r2, addDays } from '../state.js';
 
 let selectedDate = null;
 
@@ -41,7 +41,7 @@ export function renderEod(el, targetDate = null) {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="font-bold text-base">End-of-Day (EOD) Entry — Past or Today</h2>
-            <p class="text-xs text-slate-500">Saving automatically recalculates Living Inventory and PO Suggestions. Editing a past day safely replaces that day's prior deductions.</p>
+            <p class="text-xs text-slate-500">Inventory deducts from Cooked portions; Leftovers calculate from Cooked − Served.</p>
           </div>
           <select id="eod-date" class="border rounded px-3 py-2 text-sm font-semibold">
             ${openDays.map(d => `
@@ -63,8 +63,20 @@ export function renderEod(el, targetDate = null) {
           </div>
           <div>
             <label class="block text-xs font-semibold mb-1">EOD Notes</label>
-            <input id="eod-notes" type="text" value="${day?.eod_notes || ''}" placeholder="e.g., Served leftovers, light turnout" class="w-full border rounded px-3 py-2 text-sm" />
+            <input id="eod-notes" type="text" value="${day?.eod_notes || ''}" placeholder="e.g., Light turnout, saved pans" class="w-full border rounded px-3 py-2 text-sm" />
           </div>
+        </div>
+
+        <div class="border border-amber-200 bg-amber-50 rounded-lg p-3 mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <label class="flex items-center gap-2 font-semibold text-amber-900">
+            <input id="eod-save-tag" type="checkbox" class="rounded" />
+            Save leftovers as 7-Day FIFO Day-Dot Tag (Use-By: ${addDays(selectedDate, 6)})
+          </label>
+          <select id="eod-tag-zone" class="border rounded px-2 py-1 text-xs bg-white">
+            <option value="Walk-In Cooler">Walk-In Cooler (7 days)</option>
+            <option value="Walk-In Freezer">Walk-In Freezer (30 days)</option>
+            <option value="Kitchen Cooler">Kitchen Cooler (7 days)</option>
+          </select>
         </div>
       </section>
 
@@ -128,6 +140,9 @@ export function renderEod(el, targetDate = null) {
 
   el.querySelector('#eod-form').onsubmit = async (e) => {
     e.preventDefault();
+    const cooked = Number(el.querySelector('#eod-cooked').value || 0);
+    const served = Number(el.querySelector('#eod-served').value || 0);
+    const left = Math.max(0, cooked - served);
     const txRows = [];
 
     el.querySelectorAll('[data-main-item]').forEach(inp => {
@@ -143,16 +158,34 @@ export function renderEod(el, targetDate = null) {
       if (q > 0) txRows.push({ item_id: inp.dataset.sbWaste, tx_type: 'WASTE', qty: q, note: 'Salad Bar Waste' });
     });
 
+    let leftoverTag = null;
+    if (el.querySelector('#eod-save-tag').checked && left > 0) {
+      const zone = el.querySelector('#eod-tag-zone').value;
+      const shelfDays = zone.includes('Freezer') ? 30 : 6;
+      leftoverTag = {
+        item_name: day?.title || 'Cooked Leftovers',
+        qty_label: `${left} portions`,
+        category: 'Leftover',
+        zone,
+        prep_date: selectedDate,
+        use_by_date: addDays(selectedDate, shelfDays),
+        status: 'ACTIVE',
+        initials: 'WC',
+        notes: el.querySelector('#eod-notes').value.trim()
+      };
+    }
+
     try {
       await saveEodEntry({
         service_date: selectedDate,
-        cooked_portions: Number(el.querySelector('#eod-cooked').value || 0),
-        served_portions: Number(el.querySelector('#eod-served').value || 0),
+        cooked_portions: cooked,
+        served_portions: served,
         eod_notes: el.querySelector('#eod-notes').value.trim(),
-        txRows
+        txRows,
+        leftoverTag
       });
-      window.showToast(`Saved EOD for ${selectedDate} — Inventory & POs recalculated!`);
-      window.navigateTo('inventory');
+      window.showToast(leftoverTag ? `Saved EOD & created Leftover Tag for ${selectedDate}!` : `Saved EOD for ${selectedDate}!`);
+      window.navigateTo(leftoverTag ? 'tags' : 'inventory');
     } catch (err) {
       window.showToast(err.message, true);
     }

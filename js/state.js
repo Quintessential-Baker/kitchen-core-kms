@@ -7,13 +7,20 @@ export const state = {
   menu: [],
   transactions: [],
   temps: [],
-  pos: []
+  pos: [],
+  tags: []
 };
 
 export const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 export function todayStr() {
   const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function addDays(dateStr, days) {
+  const d = new Date(`${dateStr}T12:00:00`);
+  d.setDate(d.getDate() + days);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
@@ -31,15 +38,16 @@ export function initSupabase() {
 
 export async function loadAll() {
   if (!sb) throw new Error('Supabase not configured');
-  const [inv, rec, men, tx, tmp, po] = await Promise.all([
+  const [inv, rec, men, tx, tmp, po, tag] = await Promise.all([
     sb.from('core_inventory').select('*').order('zone').order('name'),
     sb.from('core_recipes').select('*').order('name'),
     sb.from('core_menu_plan').select('*').order('service_date'),
     sb.from('core_transactions').select('*').order('service_date', { ascending: false }),
     sb.from('core_temp_logs').select('*').order('log_date', { ascending: false }),
-    sb.from('core_purchase_orders').select('*').order('created_at', { ascending: false })
+    sb.from('core_purchase_orders').select('*').order('created_at', { ascending: false }),
+    sb.from('core_storage_tags').select('*').order('use_by_date', { ascending: true })
   ]);
-  for (const res of [inv, rec, men, tx, tmp, po]) {
+  for (const res of [inv, rec, men, tx, tmp, po, tag]) {
     if (res.error) throw res.error;
   }
   state.inventory = inv.data || [];
@@ -48,6 +56,7 @@ export async function loadAll() {
   state.transactions = tx.data || [];
   state.temps = tmp.data || [];
   state.pos = po.data || [];
+  state.tags = tag.data || [];
   recalcOnHandLocal();
 }
 
@@ -73,7 +82,7 @@ export async function syncInventoryOnHand(itemIds = null) {
   );
 }
 
-export async function saveEodEntry({ service_date, cooked_portions, served_portions, eod_notes, txRows }) {
+export async function saveEodEntry({ service_date, cooked_portions, served_portions, eod_notes, txRows, leftoverTag }) {
   const leftovers = Math.max(0, Number(cooked_portions || 0) - Number(served_portions || 0));
 
   const prevAffected = state.transactions
@@ -114,6 +123,11 @@ export async function saveEodEntry({ service_date, cooked_portions, served_porti
     .eq('service_date', service_date);
   if (menuErr) throw menuErr;
 
+  if (leftoverTag) {
+    const { error: tagErr } = await sb.from('core_storage_tags').insert(leftoverTag);
+    if (tagErr) throw tagErr;
+  }
+
   await loadAll();
   const affectedIds = [...new Set([...prevAffected, ...cleanRows.map(r => r.item_id)])];
   await syncInventoryOnHand(affectedIds);
@@ -130,6 +144,31 @@ export async function logDelivery(item_id, qty, note = 'Delivery received') {
   if (error) throw error;
   await loadAll();
   await syncInventoryOnHand([item_id]);
+}
+
+export async function logWasteItem({ service_date, item_id, qty, reason, note }) {
+  const { error } = await sb.from('core_transactions').insert({
+    service_date: service_date || todayStr(),
+    item_id,
+    tx_type: 'WASTE',
+    qty: -Math.abs(r2(qty)),
+    note: note ? `${reason} — ${note}` : reason
+  });
+  if (error) throw error;
+  await loadAll();
+  await syncInventoryOnHand([item_id]);
+}
+
+export async function addStorageTag(tag) {
+  const { error } = await sb.from('core_storage_tags').insert(tag);
+  if (error) throw error;
+  await loadAll();
+}
+
+export async function setTagStatus(id, status) {
+  const { error } = await sb.from('core_storage_tags').update({ status }).eq('id', id);
+  if (error) throw error;
+  await loadAll();
 }
 
 export async function updateBaseline(item_id, baseline_qty, par) {

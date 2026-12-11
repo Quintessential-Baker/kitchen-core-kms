@@ -26,8 +26,9 @@
       </div>
       <nav class="flex flex-wrap gap-1.5" id="main-nav">
         <button data-tab="inventory" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-white text-red-700">Inventory &amp; PO</button>
-        <button data-tab="menu" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Menu &amp; Recipes</button>
+        <button data-tab="menu" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Menu &amp; Served</button>
         <button data-tab="eod" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">EOD Entry</button>
+        <button data-tab="tags" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Leftovers, Tags &amp; Waste</button>
         <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Temp Logs</button>
         <button id="btn-config" class="px-3 py-1.5 rounded text-sm font-semibold bg-red-950/60 hover:bg-red-950">⚙ Setup</button>
       </nav>
@@ -37,7 +38,6 @@
   <main id="app" class="max-w-6xl w-full mx-auto px-4 py-5 flex-1"></main>
 
   <div id="print-sheet" class="hidden"></div>
-
   <div id="toast" class="fixed bottom-4 right-4 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50"></div>
 
   <div id="config-modal" class="fixed inset-0 hidden bg-black/50 flex items-center justify-center p-4 z-50">
@@ -49,8 +49,8 @@
         <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border rounded px-3 py-2 text-sm" />
       </div>
       <div>
-        <label class="block text-xs font-semibold mb-1">Anon Public Key</label>
-        <input id="cfg-key" type="password" placeholder="eyJhbGciOi..." class="w-full border rounded px-3 py-2 text-sm" />
+        <label class="block text-xs font-semibold mb-1">Publishable / Anon Key</label>
+        <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border rounded px-3 py-2 text-sm" />
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded">Cancel</button>
@@ -64,6 +64,7 @@
     import { renderInventory } from './js/views/inventory.js';
     import { renderMenu } from './js/views/menu.js';
     import { renderEod } from './js/views/eod.js';
+    import { renderTagsWaste } from './js/views/tags_waste.js';
     import { renderTemps } from './js/views/temps.js';
 
     let currentTab = 'inventory';
@@ -99,7 +100,7 @@
       if (!state.connected) {
         el.innerHTML = `<div class="bg-white border rounded-xl p-6 text-center max-w-md mx-auto mt-8 space-y-3">
           <h2 class="font-bold text-base">Connect Your Supabase Project</h2>
-          <p class="text-sm text-slate-600">Click <strong>⚙ Setup</strong> above and enter your Supabase URL and Anon Key to load your 82 inventory items and Nov/Dec menus.</p>
+          <p class="text-sm text-slate-600">Click <strong>⚙ Setup</strong> above and enter your Supabase URL and Publishable Key.</p>
           <button onclick="document.getElementById('btn-config').click()" class="px-4 py-2 bg-red-700 text-white text-sm font-semibold rounded">Open Setup</button>
         </div>`;
         return;
@@ -107,6 +108,7 @@
       if (currentTab === 'inventory') renderInventory(el);
       if (currentTab === 'menu') renderMenu(el);
       if (currentTab === 'eod') renderEod(el, eodTargetDate);
+      if (currentTab === 'tags') renderTagsWaste(el);
       if (currentTab === 'temps') renderTemps(el);
     };
 
@@ -138,10 +140,11 @@
       try {
         statusEl.textContent = 'Syncing core_* tables…';
         await loadAll();
-        statusEl.textContent = `Connected · ${state.inventory.length} items · ${state.menu.length} menu dates`;
+        const activeTags = state.tags.filter(t => t.status === 'ACTIVE').length;
+        statusEl.textContent = `Connected · ${state.inventory.length} items · ${activeTags} active tags`;
         window.render();
       } catch (err) {
-        statusEl.textContent = 'Sync error — check Setup or RLS policies';
+        statusEl.textContent = 'Sync error — check Setup or SQL tables';
         window.showToast(err.message, true);
         window.render();
       }
