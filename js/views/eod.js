@@ -1,0 +1,160 @@
+import { state, saveEodEntry, r2 } from '../state.js';
+
+let selectedDate = null;
+
+export function renderEod(el, targetDate = null) {
+  const openDays = state.menu.filter(m => m.status !== 'CLOSED');
+  if (targetDate) selectedDate = targetDate;
+  if (!selectedDate) {
+    const firstPlanned = openDays.find(m => m.status === 'PLANNED') || openDays[openDays.length - 1];
+    selectedDate = firstPlanned ? firstPlanned.service_date : '';
+  }
+
+  const day = state.menu.find(m => m.service_date === selectedDate);
+  const recipe = day?.recipe_id ? state.recipes.find(r => r.id === day.recipe_id) : null;
+  const existingTx = state.transactions.filter(t => t.service_date === selectedDate);
+
+  const cookedVal = day?.cooked_portions ?? day?.planned_portions ?? 40;
+  const servedVal = day?.served_portions ?? cookedVal;
+  const scale = cookedVal / (recipe?.base_servings || 40);
+
+  const mainIngredients = (recipe?.ingredients || []).map(ing => {
+    const inv = state.inventory.find(i => i.id === ing.item_id);
+    const saved = existingTx.find(t => t.item_id === ing.item_id && t.tx_type === 'EOD_USE');
+    return {
+      item_id: ing.item_id,
+      name: inv ? inv.name : ing.item_id,
+      unit: ing.unit,
+      qty: saved ? Math.abs(saved.qty) : r2(ing.qty * scale)
+    };
+  });
+
+  const saladByStation = (bay) => state.inventory.filter(i => i.salad_bar_bay === bay);
+  const txVal = (itemId, type) => {
+    const t = existingTx.find(x => x.item_id === itemId && x.tx_type === type);
+    return t ? Math.abs(t.qty) : '';
+  };
+
+  el.innerHTML = `
+    <form id="eod-form" class="space-y-5 max-w-4xl mx-auto">
+      <section class="bg-white border rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-base">End-of-Day (EOD) Entry — Past or Today</h2>
+            <p class="text-xs text-slate-500">Saving automatically recalculates Living Inventory and PO Suggestions. Editing a past day safely replaces that day's prior deductions.</p>
+          </div>
+          <select id="eod-date" class="border rounded px-3 py-2 text-sm font-semibold">
+            ${openDays.map(d => `
+              <option value="${d.service_date}" ${d.service_date === selectedDate ? 'selected' : ''}>
+                ${d.service_date} — ${d.title} (${d.status})
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div class="grid sm:grid-cols-3 gap-3 pt-2">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Portions Cooked</label>
+            <input id="eod-cooked" type="number" min="0" value="${cookedVal}" class="w-full border rounded px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Patrons Served</label>
+            <input id="eod-served" type="number" min="0" value="${servedVal}" class="w-full border rounded px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">EOD Notes</label>
+            <input id="eod-notes" type="text" value="${day?.eod_notes || ''}" placeholder="e.g., Served leftovers, light turnout" class="w-full border rounded px-3 py-2 text-sm" />
+          </div>
+        </div>
+      </section>
+
+      <section class="bg-white border rounded-xl p-4">
+        <h3 class="font-bold text-sm mb-2">1. Main Meal Ingredients Pulled</h3>
+        ${mainIngredients.length ? `
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            ${mainIngredients.map(m => `
+              <div class="flex items-center justify-between border rounded-lg p-2.5 bg-slate-50">
+                <div>
+                  <div class="text-xs font-semibold">${m.name}</div>
+                  <div class="text-[11px] text-slate-500">${m.unit}</div>
+                </div>
+                <input type="number" step="0.25" min="0" data-main-item="${m.item_id}" value="${m.qty}" class="w-20 border rounded px-2 py-1 text-xs text-right bg-white" />
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p class="text-xs text-slate-500">No linked recipe on this date (Leftovers / Custom meal). Log any Salad Bar usage below.</p>`}
+      </section>
+
+      <section class="bg-white border rounded-xl p-4 space-y-4">
+        <div>
+          <h3 class="font-bold text-sm">2. Salad Bar Usage &amp; Waste</h3>
+          <p class="text-xs text-slate-500">Enter only items opened/restocked or wasted today (leave blank for 0).</p>
+        </div>
+
+        ${['Bay 1', 'Bay 2', 'Dressings'].map(bay => `
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wide text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded mb-2">${bay}</h4>
+            <div class="grid sm:grid-cols-2 gap-2">
+              ${saladByStation(bay).map(item => `
+                <div class="flex items-center justify-between gap-2 border rounded-lg p-2 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-semibold truncate">${item.name}</div>
+                    <div class="text-[11px] text-slate-500">On hand: ${item.on_hand} ${item.unit}</div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <input type="number" step="0.25" min="0" placeholder="Used" data-sb-use="${item.id}" value="${txVal(item.id, 'SALAD_BAR_USE')}" class="w-16 border rounded px-1.5 py-1 text-xs text-right" />
+                    <input type="number" step="0.25" min="0" placeholder="Waste" data-sb-waste="${item.id}" value="${txVal(item.id, 'WASTE')}" class="w-16 border border-red-200 rounded px-1.5 py-1 text-xs text-right" />
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </section>
+
+      <div class="flex items-center justify-between">
+        <button type="button" onclick="window.navigateTo('temps')" class="text-xs font-semibold text-slate-600 underline">Log Temps for This Day →</button>
+        <button type="submit" class="px-5 py-2.5 bg-red-700 hover:bg-red-800 text-white text-sm font-bold rounded-lg shadow">
+          Save EOD &amp; Recalculate Inventory + POs
+        </button>
+      </div>
+    </form>
+  `;
+
+  el.querySelector('#eod-date').onchange = (e) => {
+    selectedDate = e.target.value;
+    renderEod(el, selectedDate);
+  };
+
+  el.querySelector('#eod-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const txRows = [];
+
+    el.querySelectorAll('[data-main-item]').forEach(inp => {
+      const q = Number(inp.value);
+      if (q > 0) txRows.push({ item_id: inp.dataset.mainItem, tx_type: 'EOD_USE', qty: q, note: day?.title || 'Main Meal' });
+    });
+    el.querySelectorAll('[data-sb-use]').forEach(inp => {
+      const q = Number(inp.value);
+      if (q > 0) txRows.push({ item_id: inp.dataset.sbUse, tx_type: 'SALAD_BAR_USE', qty: q, note: 'Salad Bar' });
+    });
+    el.querySelectorAll('[data-sb-waste]').forEach(inp => {
+      const q = Number(inp.value);
+      if (q > 0) txRows.push({ item_id: inp.dataset.sbWaste, tx_type: 'WASTE', qty: q, note: 'Salad Bar Waste' });
+    });
+
+    try {
+      await saveEodEntry({
+        service_date: selectedDate,
+        cooked_portions: Number(el.querySelector('#eod-cooked').value || 0),
+        served_portions: Number(el.querySelector('#eod-served').value || 0),
+        eod_notes: el.querySelector('#eod-notes').value.trim(),
+        txRows
+      });
+      window.showToast(`Saved EOD for ${selectedDate} — Inventory & POs recalculated!`);
+      window.navigateTo('inventory');
+    } catch (err) {
+      window.showToast(err.message, true);
+    }
+  };
+}

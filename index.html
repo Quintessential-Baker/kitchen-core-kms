@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Salvation Army Kitchen — Core KMS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <header class="bg-red-700 text-white shadow">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight">Salvation Army Butler — Kitchen Core</h1>
+        <p id="sync-status" class="text-xs text-red-100">Connecting to Supabase…</p>
+      </div>
+      <nav class="flex flex-wrap gap-1.5" id="main-nav">
+        <button data-tab="inventory" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-white text-red-700">Inventory &amp; PO</button>
+        <button data-tab="menu" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Menu &amp; Recipes</button>
+        <button data-tab="eod" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">EOD Entry</button>
+        <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Temp Logs</button>
+        <button id="btn-config" class="px-3 py-1.5 rounded text-sm font-semibold bg-red-950/60 hover:bg-red-950">⚙ Setup</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app" class="max-w-6xl w-full mx-auto px-4 py-5 flex-1"></main>
+
+  <div id="toast" class="fixed bottom-4 right-4 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50"></div>
+
+  <div id="config-modal" class="fixed inset-0 hidden bg-black/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-3">
+      <h2 class="text-base font-bold">Supabase Connection</h2>
+      <p class="text-xs text-slate-600">Saved locally in your browser. Find both in Supabase → Project Settings → API.</p>
+      <div>
+        <label class="block text-xs font-semibold mb-1">Project URL</label>
+        <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border rounded px-3 py-2 text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold mb-1">Anon Public Key</label>
+        <input id="cfg-key" type="password" placeholder="eyJhbGciOi..." class="w-full border rounded px-3 py-2 text-sm" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded">Cancel</button>
+        <button id="cfg-save" class="px-4 py-1.5 text-sm font-semibold bg-red-700 text-white rounded">Save &amp; Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initSupabase, loadAll, state } from './js/state.js';
+    import { renderInventory } from './js/views/inventory.js';
+    import { renderMenu } from './js/views/menu.js';
+    import { renderEod } from './js/views/eod.js';
+    import { renderTemps } from './js/views/temps.js';
+
+    let currentTab = 'inventory';
+    let eodTargetDate = null;
+
+    window.showToast = (msg, isErr = false) => {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = `fixed bottom-4 right-4 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50 ${isErr ? 'bg-red-700' : 'bg-slate-900'}`;
+      t.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 3200);
+    };
+
+    window.navigateTo = (tab, opts = {}) => {
+      currentTab = tab;
+      if (opts.date) eodTargetDate = opts.date;
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        const active = b.dataset.tab === tab;
+        b.className = `nav-btn px-3 py-1.5 rounded text-sm font-semibold ${active ? 'bg-white text-red-700' : 'bg-red-800 hover:bg-red-900'}`;
+      });
+      render();
+    };
+
+    window.render = () => {
+      const el = document.getElementById('app');
+      if (!state.connected) {
+        el.innerHTML = `<div class="bg-white border rounded-xl p-6 text-center max-w-md mx-auto mt-8 space-y-3">
+          <h2 class="font-bold text-base">Connect Your Supabase Project</h2>
+          <p class="text-sm text-slate-600">Click <strong>⚙ Setup</strong> above and enter your Supabase URL and Anon Key to load your 82 inventory items and Nov/Dec menus.</p>
+          <button onclick="document.getElementById('btn-config').click()" class="px-4 py-2 bg-red-700 text-white text-sm font-semibold rounded">Open Setup</button>
+        </div>`;
+        return;
+      }
+      if (currentTab === 'inventory') renderInventory(el);
+      if (currentTab === 'menu') renderMenu(el);
+      if (currentTab === 'eod') renderEod(el, eodTargetDate);
+      if (currentTab === 'temps') renderTemps(el);
+    };
+
+    document.querySelectorAll('.nav-btn').forEach(btn =>
+      btn.addEventListener('click', () => window.navigateTo(btn.dataset.tab))
+    );
+
+    const modal = document.getElementById('config-modal');
+    document.getElementById('btn-config').onclick = () => {
+      document.getElementById('cfg-url').value = localStorage.getItem('core_sb_url') || '';
+      document.getElementById('cfg-key').value = localStorage.getItem('core_sb_key') || '';
+      modal.classList.remove('hidden');
+    };
+    document.getElementById('cfg-cancel').onclick = () => modal.classList.add('hidden');
+    document.getElementById('cfg-save').onclick = async () => {
+      localStorage.setItem('core_sb_url', document.getElementById('cfg-url').value.trim());
+      localStorage.setItem('core_sb_key', document.getElementById('cfg-key').value.trim());
+      modal.classList.add('hidden');
+      await boot();
+    };
+
+    async function boot() {
+      const statusEl = document.getElementById('sync-status');
+      if (!initSupabase()) {
+        statusEl.textContent = 'Not connected — click ⚙ Setup';
+        window.render();
+        return;
+      }
+      try {
+        statusEl.textContent = 'Syncing core_* tables…';
+        await loadAll();
+        statusEl.textContent = `Connected · ${state.inventory.length} items · ${state.menu.length} menu dates`;
+        window.render();
+      } catch (err) {
+        statusEl.textContent = 'Sync error — check Setup or RLS policies';
+        window.showToast(err.message, true);
+        window.render();
+      }
+    }
+    boot();
+  </script>
+</body>
+</html>

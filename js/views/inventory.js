@@ -1,0 +1,164 @@
+import { state, computePoSuggestions, logDelivery, updateBaseline, saveDraftPO } from '../state.js';
+
+let activeFilter = 'ALL';
+let searchTerm = '';
+
+export function renderInventory(el) {
+  const po = computePoSuggestions();
+  const lowCount = state.inventory.filter(i => Number(i.on_hand) < Number(i.par)).length;
+  const outCount = state.inventory.filter(i => Number(i.on_hand) <= 0).length;
+
+  const filtered = state.inventory.filter(i => {
+    const matchText = !searchTerm || `${i.name} ${i.id} ${i.vendor}`.toLowerCase().includes(searchTerm.toLowerCase());
+    if (!matchText) return false;
+    if (activeFilter === 'ALL') return true;
+    if (activeFilter === 'LOW') return Number(i.on_hand) < Number(i.par);
+    if (activeFilter === 'SALAD') return Boolean(i.salad_bar_bay);
+    return i.zone === activeFilter;
+  });
+
+  el.innerHTML = `
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+      <div class="bg-white border rounded-xl p-3">
+        <div class="text-xs text-slate-500">Total Tracked Items</div>
+        <div class="text-2xl font-bold">${state.inventory.length}</div>
+      </div>
+      <div class="bg-white border rounded-xl p-3">
+        <div class="text-xs text-slate-500">Low Stock (&lt; Par)</div>
+        <div class="text-2xl font-bold text-amber-600">${lowCount}</div>
+      </div>
+      <div class="bg-white border rounded-xl p-3">
+        <div class="text-xs text-slate-500">Out of Stock</div>
+        <div class="text-2xl font-bold text-red-600">${outCount}</div>
+      </div>
+      <div class="bg-white border rounded-xl p-3">
+        <div class="text-xs text-slate-500">Upcoming Planned Days</div>
+        <div class="text-2xl font-bold text-slate-800">${po.upcomingCount}</div>
+      </div>
+    </div>
+
+    <section class="bg-white border rounded-xl p-4 mb-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <h2 class="font-bold text-base">Auto-Recalculated PO Suggestions</h2>
+          <p class="text-xs text-slate-500">Combines current On-Hand, remaining Planned Menu BOM, Salad Bar burn rate, and Par floors.</p>
+        </div>
+      </div>
+      <div class="grid md:grid-cols-2 gap-4">
+        ${Object.entries(po.byVendor).map(([vendor, lines]) => `
+          <div class="border rounded-lg p-3 bg-slate-50">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="font-bold text-sm">${vendor} (${lines.length} items)</h3>
+              <button data-save-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-red-700 text-white rounded hover:bg-red-800">Save Draft PO</button>
+            </div>
+            <div class="max-h-56 overflow-y-auto divide-y text-xs">
+              ${lines.map(l => `
+                <div class="py-1.5 flex items-center justify-between gap-2">
+                  <div>
+                    <span class="font-semibold">${l.name}</span>
+                    ${l.salad_bar_bay ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px]">${l.salad_bar_bay}</span>` : ''}
+                    <div class="text-slate-500">On hand: ${l.on_hand} · Par: ${l.par} · Menu need: ${l.plannedNeed}</div>
+                  </div>
+                  <span class="font-bold text-red-700 whitespace-nowrap">Order ${l.orderQty} ${l.unit}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('') || '<p class="text-sm text-emerald-700">All items are at or above par for remaining service days.</p>'}
+      </div>
+    </section>
+
+    <section class="bg-white border rounded-xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex flex-wrap gap-1.5">
+          ${[
+            ['ALL', 'All'],
+            ['Walk-In Cooler', 'Cooler'],
+            ['Walk-In Freezer', 'Freezer'],
+            ['Stockroom', 'Stockroom'],
+            ['SALAD', '🥗 Salad Bar'],
+            ['LOW', 'Low / Out']
+          ].map(([val, label]) => `
+            <button data-filter="${val}" class="px-2.5 py-1 rounded text-xs font-semibold ${activeFilter === val ? 'bg-slate-900 text-white' : 'bg-slate-100 hover:bg-slate-200'}">${label}</button>
+          `).join('')}
+        </div>
+        <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, vendor…" class="border rounded px-3 py-1.5 text-xs w-56" />
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase">
+            <tr>
+              <th class="p-2">Item</th>
+              <th class="p-2">Zone / Station</th>
+              <th class="p-2">On Hand</th>
+              <th class="p-2">Par</th>
+              <th class="p-2">Status</th>
+              <th class="p-2 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            ${filtered.map(item => {
+              const status = item.on_hand <= 0 ? 'OUT' : item.on_hand < item.par ? 'LOW' : 'OK';
+              const badge = status === 'OUT' ? 'bg-red-100 text-red-700' : status === 'LOW' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700';
+              return `
+                <tr class="hover:bg-slate-50">
+                  <td class="p-2">
+                    <div class="font-semibold">${item.name}</div>
+                    <div class="text-[11px] text-slate-500">${item.id} · ${item.vendor}</div>
+                  </td>
+                  <td class="p-2">
+                    <div>${item.zone}</div>
+                    ${item.salad_bar_bay ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Salad Bar: ${item.salad_bar_bay}</span>` : ''}
+                  </td>
+                  <td class="p-2 font-bold">${item.on_hand} ${item.unit}</td>
+                  <td class="p-2">${item.par} ${item.unit}</td>
+                  <td class="p-2"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${badge}">${status}</span></td>
+                  <td class="p-2 text-right space-x-1 whitespace-nowrap">
+                    <button data-receive="${item.id}" class="px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">+ Receive</button>
+                    <button data-edit="${item.id}" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200">Edit Base/Par</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+
+  el.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { activeFilter = b.dataset.filter; renderInventory(el); });
+  el.querySelector('#inv-search').oninput = (e) => { searchTerm = e.target.value; renderInventory(el); };
+
+  el.querySelectorAll('[data-receive]').forEach(b => b.onclick = async () => {
+    const item = state.inventory.find(i => i.id === b.dataset.receive);
+    const qty = prompt(`Receive delivery for ${item.name} (${item.unit}):`, '1');
+    if (!qty || isNaN(qty) || Number(qty) <= 0) return;
+    try {
+      await logDelivery(item.id, Number(qty));
+      window.showToast(`Added +${qty} ${item.unit} to ${item.name}`);
+      renderInventory(el);
+    } catch (e) { window.showToast(e.message, true); }
+  });
+
+  el.querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => {
+    const item = state.inventory.find(i => i.id === b.dataset.edit);
+    const newBase = prompt(`Set Baseline starting count for ${item.name} (${item.unit}):`, item.baseline_qty);
+    if (newBase === null || isNaN(newBase)) return;
+    const newPar = prompt(`Set Par level for ${item.name} (${item.unit}):`, item.par);
+    if (newPar === null || isNaN(newPar)) return;
+    try {
+      await updateBaseline(item.id, Number(newBase), Number(newPar));
+      window.showToast(`Updated ${item.name} baseline & par`);
+      renderInventory(el);
+    } catch (e) { window.showToast(e.message, true); }
+  });
+
+  el.querySelectorAll('[data-save-po]').forEach(b => b.onclick = async () => {
+    const vendor = b.dataset.savePo;
+    try {
+      await saveDraftPO(vendor, po.byVendor[vendor] || []);
+      window.showToast(`Saved Draft PO for ${vendor} to Supabase`);
+    } catch (e) { window.showToast(e.message, true); }
+  });
+}
