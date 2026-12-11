@@ -9,7 +9,8 @@ export const state = {
   temps: [],
   pos: [],
   tags: [],
-  cleaning: []
+  cleaning: [],
+  settings: {}
 };
 
 export const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -50,7 +51,7 @@ export function initSupabase() {
 
 export async function loadAll() {
   if (!sb) throw new Error('Supabase not configured');
-  const [inv, rec, men, tx, tmp, po, tag, cln] = await Promise.all([
+  const [inv, rec, men, tx, tmp, po, tag, cln, cfg] = await Promise.all([
     sb.from('core_inventory').select('*').order('zone').order('name'),
     sb.from('core_recipes').select('*').order('name'),
     sb.from('core_menu_plan').select('*').order('service_date'),
@@ -58,9 +59,10 @@ export async function loadAll() {
     sb.from('core_temp_logs').select('*').order('log_date', { ascending: false }),
     sb.from('core_purchase_orders').select('*').order('created_at', { ascending: false }),
     sb.from('core_storage_tags').select('*').order('use_by_date', { ascending: true }),
-    sb.from('core_cleaning_logs').select('*')
+    sb.from('core_cleaning_logs').select('*'),
+    sb.from('core_settings').select('*')
   ]);
-  for (const res of [inv, rec, men, tx, tmp, po, tag, cln]) {
+  for (const res of [inv, rec, men, tx, tmp, po, tag, cln, cfg]) {
     if (res.error) throw res.error;
   }
   state.inventory = inv.data || [];
@@ -71,6 +73,10 @@ export async function loadAll() {
   state.pos = po.data || [];
   state.tags = tag.data || [];
   state.cleaning = cln.data || [];
+  state.settings = {};
+  for (const row of cfg.data || []) state.settings[row.key] = row.value;
+  if (state.settings.order_emails) localStorage.setItem('core_order_emails', state.settings.order_emails);
+  if (state.settings.locked_pars) localStorage.setItem('core_locked_pars', JSON.stringify(state.settings.locked_pars));
   recalcOnHandLocal();
 }
 
@@ -187,6 +193,7 @@ export async function updateBaseline(item_id, baseline_qty, par, lockPar = true)
     .eq('id', item_id);
   if (error) throw error;
   setLockedPar(item_id, lockPar);
+  await saveSetting("locked_pars", getLockedPars());
   await loadAll();
   await syncInventoryOnHand([item_id]);
 }
@@ -392,4 +399,19 @@ export async function saveBlindAudit(entries, auditor = 'WC') {
   await loadAll();
   await syncInventoryOnHand(affected);
   return rows.length;
+}
+
+
+export async function saveSetting(key, value) {
+  state.settings[key] = value;
+  const { error } = await sb
+    .from('core_settings')
+    .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (error) throw error;
+}
+
+export async function logSentPO(vendor, lines) {
+  const { error } = await sb.from('core_purchase_orders').insert({ vendor, status: 'SENT', lines });
+  if (error) throw error;
+  await loadAll();
 }

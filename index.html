@@ -112,7 +112,7 @@
   </div>
 
   <script type="module">
-    import { initSupabase, loadAll, startCloudSync, restoreBackupToCloud, state, todayStr } from './js/state.js';
+    import { initSupabase, loadAll, startCloudSync, restoreBackupToCloud, saveSetting, state, todayStr } from './js/state.js';
     import { renderInventory } from './js/views/inventory.js';
     import { renderMenu } from './js/views/menu.js';
     import { renderEod } from './js/views/eod.js';
@@ -221,10 +221,12 @@
     document.getElementById('cfg-save').onclick = async () => {
       localStorage.setItem('core_sb_url', document.getElementById('cfg-url').value.trim());
       localStorage.setItem('core_sb_key', document.getElementById('cfg-key').value.trim());
-      localStorage.setItem('core_order_emails', document.getElementById('cfg-order-emails').value.trim() || DEFAULT_ORDER_EMAILS);
+      const emails = document.getElementById('cfg-order-emails').value.trim() || DEFAULT_ORDER_EMAILS;
+      localStorage.setItem('core_order_emails', emails);
       localStorage.setItem('core_mail_mode', document.getElementById('cfg-mail-mode').value || 'mailto');
       modal.classList.add('hidden');
       await boot();
+      if (state.connected) { try { await saveSetting('order_emails', emails); } catch (_) {} }
     };
 
     document.getElementById('btn-export-json').onclick = () => {

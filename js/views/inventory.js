@@ -1,4 +1,4 @@
-import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, addInventoryItem, saveBlindAudit, r2, todayStr } from '../state.js';
+import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, logSentPO, addInventoryItem, saveBlindAudit, r2, todayStr } from '../state.js';
 
 const ZONES = [
   'Walk-In Cooler',
@@ -547,7 +547,8 @@ export function renderInventory(el) {
     } else {
       window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     }
-    window.showToast(`Opened ${vendor} order email to Amy & Major Darlene (also copied to clipboard)`);
+    try { await logSentPO(vendor, lines); } catch (_) {}
+    window.showToast(`Opened ${vendor} order email & marked SENT for this week`);
   });
 
   el.querySelectorAll('[data-print-po]').forEach(b => b.onclick = () => {
