@@ -98,7 +98,7 @@ export async function syncInventoryOnHand(itemIds = null) {
   );
 }
 
-export async function saveEodEntry({ service_date, cooked_portions, served_portions, eod_notes, txRows, leftoverTag, beverageTags = [] }) {
+export async function saveEodEntry({ service_date, cooked_portions, served_portions, eod_notes, txRows, leftoverTag, beverageTags = [], saladPanUpdates = [] }) {
   const leftovers = Math.max(0, Number(cooked_portions || 0) - Number(served_portions || 0));
   const prevAffected = state.transactions
     .filter(t => t.service_date === service_date && ['EOD_USE', 'SALAD_BAR_USE', 'WASTE'].includes(t.tx_type))
@@ -161,6 +161,84 @@ export async function saveEodEntry({ service_date, cooked_portions, served_porti
         if (insTagErr) throw insTagErr;
       }
     }
+  }
+
+  if (Array.isArray(saladPanUpdates) && saladPanUpdates.length) {
+    const history = structuredClone(state.settings?.salad_bar_pan_history || {});
+    if (!history[service_date]) history[service_date] = {};
+
+    for (const upd of saladPanUpdates) {
+      history[service_date][upd.item_id] = {
+        prevLeft: upd.prevLeft,
+        opened: upd.opened,
+        endLeft: upd.endLeft,
+        discarded: upd.discarded,
+        consumed: upd.consumed,
+        patrons: upd.patrons
+      };
+
+      const existing = state.tags.find(
+        t => t.status === 'ACTIVE' && t.category === 'Salad Bar Pan' && t.item_name === upd.item_name
+      );
+
+      if (upd.discarded > 0 && upd.endLeft <= 0) {
+        if (existing) {
+          const { error: dErr } = await sb
+            .from('core_storage_tags')
+            .update({
+              status: 'DISCARDED',
+              qty_label: `0 (Discarded ${upd.discarded} ${upd.unit})`,
+              notes: `Discarded at EOD ${service_date}`
+            })
+            .eq('id', existing.id);
+          if (dErr) throw dErr;
+        } else {
+          const { error: insErr } = await sb.from('core_storage_tags').insert({
+            item_name: upd.item_name,
+            qty_label: `0 (Discarded ${upd.discarded} ${upd.unit})`,
+            category: 'Salad Bar Pan',
+            zone: upd.zone,
+            prep_date: service_date,
+            use_by_date: service_date,
+            status: 'DISCARDED',
+            initials: 'WC',
+            notes: `Discarded at EOD ${service_date}`
+          });
+          if (insErr) throw insErr;
+        }
+      } else if (upd.endLeft > 0) {
+        if (existing) {
+          const patch = { qty_label: `${upd.endLeft} ${upd.unit}` };
+          if (upd.opened > 0) {
+            patch.prep_date = service_date;
+            patch.use_by_date = upd.use_by_date;
+          }
+          const { error: uErr } = await sb.from('core_storage_tags').update(patch).eq('id', existing.id);
+          if (uErr) throw uErr;
+        } else {
+          const { error: insErr } = await sb.from('core_storage_tags').insert({
+            item_name: upd.item_name,
+            qty_label: `${upd.endLeft} ${upd.unit}`,
+            category: 'Salad Bar Pan',
+            zone: upd.zone,
+            prep_date: service_date,
+            use_by_date: upd.use_by_date,
+            status: 'ACTIVE',
+            initials: 'WC',
+            notes: 'Carried over via EOD Salad Bar'
+          });
+          if (insErr) throw insErr;
+        }
+      } else if (existing) {
+        const { error: fErr } = await sb
+          .from('core_storage_tags')
+          .update({ status: 'USED', qty_label: `0 ${upd.unit}`, notes: `Finished at EOD ${service_date}` })
+          .eq('id', existing.id);
+        if (fErr) throw fErr;
+      }
+    }
+
+    await saveSetting('salad_bar_pan_history', history);
   }
 
   await loadAll();
@@ -524,4 +602,112 @@ export async function dispatchVendorOrderEmail(vendor, lines, upcomingCount) {
     window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   }
   try { await logSentPO(vendor, lines); } catch (_) {}
+}
+
+export async function recalculateSaladBarDays(rateMap, scaleByServed = true) {
+  const servedDays = state.menu
+    .filter(m => m.status === 'SERVED')
+    .sort((a, b) => a.service_date.localeCompare(b.service_date));
+  if (!servedDays.length) return { inserted: 0, days: 0 };
+
+  const existingKeys = new Set(
+    state.transactions
+      .filter(t => t.tx_type === 'SALAD_BAR_USE')
+      .map(t => `${t.service_date}::${t.item_id}`)
+  );
+
+  const rows = [];
+  const affected = new Set();
+  const touchedDays = new Set();
+
+  for (const day of servedDays) {
+    const mult = scaleByServed && Number(day.served_portions || 0) > 0
+      ? Number(day.served_portions) / 40
+      : 1;
+    for (const [itemId, rawRate] of Object.entries(rateMap)) {
+      const rate = Number(rawRate || 0);
+      if (rate <= 0) continue;
+      if (existingKeys.has(`${day.service_date}::${itemId}`)) continue;
+      const qty = r2(rate * mult);
+      if (qty <= 0) continue;
+      rows.push({
+        service_date: day.service_date,
+        item_id: itemId,
+        tx_type: 'SALAD_BAR_USE',
+        qty,
+        note: 'Salad Bar Recalc'
+      });
+      affected.add(itemId);
+      touchedDays.add(day.service_date);
+    }
+  }
+
+  if (!rows.length) return { inserted: 0, days: 0 };
+  const { error } = await sb.from('core_transactions').insert(rows);
+  if (error) throw error;
+  await loadAll();
+  await syncInventoryOnHand([...affected]);
+  return { inserted: rows.length, days: touchedDays.size };
+}
+
+export async function undoSaladBarRecalc() {
+  const recalcRows = state.transactions.filter(
+    t => t.tx_type === 'SALAD_BAR_USE' && t.note === 'Salad Bar Recalc'
+  );
+  if (!recalcRows.length) return 0;
+  const affected = [...new Set(recalcRows.map(r => r.item_id))];
+  const { error } = await sb
+    .from('core_transactions')
+    .delete()
+    .eq('tx_type', 'SALAD_BAR_USE')
+    .eq('note', 'Salad Bar Recalc');
+  if (error) throw error;
+  await loadAll();
+  await syncInventoryOnHand(affected);
+  return recalcRows.length;
+}
+
+
+export function getActiveSaladPan(itemName) {
+  const tag = state.tags.find(
+    t => t.status === 'ACTIVE' && t.category === 'Salad Bar Pan' && t.item_name === itemName
+  );
+  if (!tag) return null;
+  const m = String(tag.qty_label || '').match(/[\d.]+/);
+  return {
+    tag,
+    qty: m ? r2(Number(m[0])) : 0,
+    prep_date: tag.prep_date,
+    use_by_date: tag.use_by_date
+  };
+}
+
+export function computeLearnedSaladBarRates() {
+  const history = state.settings?.salad_bar_pan_history || {};
+  const acc = {};
+  for (const [, dayMap] of Object.entries(history)) {
+    if (!dayMap || typeof dayMap !== 'object') continue;
+    for (const [itemId, rec] of Object.entries(dayMap)) {
+      if (!acc[itemId]) acc[itemId] = { normSum: 0, days: 0, consumed: 0, discarded: 0 };
+      const c = Math.max(0, Number(rec.consumed || 0));
+      const d = Math.max(0, Number(rec.discarded || 0));
+      const patrons = Math.max(10, Number(rec.patrons || 40));
+      if (c > 0 || Number(rec.opened || 0) > 0 || Number(rec.prevLeft || 0) > 0) {
+        acc[itemId].normSum += c * (40 / patrons);
+        acc[itemId].days += 1;
+        acc[itemId].consumed += c;
+        acc[itemId].discarded += d;
+      }
+    }
+  }
+  const out = {};
+  for (const [id, v] of Object.entries(acc)) {
+    out[id] = {
+      avgPerDay: v.days ? r2(v.normSum / v.days) : 0,
+      daysTracked: v.days,
+      totalConsumed: r2(v.consumed),
+      totalDiscarded: r2(v.discarded)
+    };
+  }
+  return out;
 }

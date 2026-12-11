@@ -1,4 +1,7 @@
-import { state, saveEodEntry, getWeeklyOrderBannerInfo, dispatchVendorOrderEmail, r2, addDays } from '../state.js';
+import {
+  state, saveEodEntry, getWeeklyOrderBannerInfo, dispatchVendorOrderEmail,
+  getActiveSaladPan, computeLearnedSaladBarRates, r2, addDays
+} from '../state.js';
 
 let selectedDate = null;
 
@@ -44,6 +47,8 @@ export function renderEod(el, targetDate = null) {
     return tag ? tag.use_by_date : '';
   };
 
+  const learnedSalad = computeLearnedSaladBarRates();
+  const savedPanDay = state.settings?.salad_bar_pan_history?.[selectedDate] || {};
   const orderInfo = selectedDate ? getWeeklyOrderBannerInfo(selectedDate) : null;
   const saladByStation = (bay) => state.inventory.filter(i => i.salad_bar_bay === bay);
   const txVal = (itemId, type) => {
@@ -129,11 +134,9 @@ export function renderEod(el, targetDate = null) {
       </section>
 
       <section class="bg-white border rounded-xl p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 class="font-bold text-sm">2. Drinks &amp; Beverage Cartons (Usage, Waste &amp; Carton Dates)</h3>
-            <p class="text-xs text-slate-500">Log cartons served/expired and keep the earliest carton Sell-By date current for FIFO alerts. (Water: tap/pitcher — no stock deduction.)</p>
-          </div>
+        <div>
+          <h3 class="font-bold text-sm">2. Drinks &amp; Beverage Cartons (Usage, Waste &amp; Carton Dates)</h3>
+          <p class="text-xs text-slate-500">Log cartons served/expired and keep the earliest carton Sell-By date current for FIFO alerts. (Water: tap/pitcher — no stock deduction.)</p>
         </div>
 
         <div class="space-y-2">
@@ -177,32 +180,54 @@ export function renderEod(el, targetDate = null) {
 
       <section class="bg-white border rounded-xl p-4 space-y-4">
         <div>
-          <h3 class="font-bold text-sm">3. Salad Bar Usage &amp; Waste</h3>
-          <p class="text-xs text-slate-500">Enter only items opened/restocked or wasted today (leave blank for 0).</p>
+          <h3 class="font-bold text-sm">3. Salad Bar — Day-to-Day Pan Carryover, Opened &amp; Discards</h3>
+          <p class="text-xs text-slate-500">Record new packages <strong>Opened</strong> from storage, <strong>Approx Left</strong> in the pan to carry over to tomorrow, or tap <strong>Toss</strong> when discarded. Daily usage learns automatically.</p>
         </div>
 
         ${['Bay 1', 'Bay 2', 'Dressings'].map(bay => `
           <div>
             <h4 class="text-xs font-bold uppercase tracking-wide text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded mb-2">${bay}</h4>
-            <div class="grid sm:grid-cols-2 gap-2">
-              ${saladByStation(bay).map(item => `
-                <div class="flex items-center justify-between gap-2 border rounded-lg p-2 text-xs">
-                  <div class="min-w-0">
-                    <div class="font-semibold truncate">${item.name}</div>
-                    <div class="text-[11px] text-slate-500">${item.zone} · On hand: ${item.on_hand} ${item.unit}</div>
-                  </div>
-                  <div class="flex items-end gap-1.5 shrink-0">
-                    <div>
-                      <span class="block text-[10px] font-semibold text-slate-500 text-center">Used</span>
-                      <input type="number" step="0.25" min="0" placeholder="0" data-sb-use="${item.id}" value="${txVal(item.id, 'SALAD_BAR_USE')}" class="w-16 border border-slate-300 rounded-md px-1.5 py-1 text-xs text-right bg-white" />
+            <div class="space-y-2">
+              ${saladByStation(bay).map(item => {
+                const pan = getActiveSaladPan(item.name);
+                const saved = savedPanDay[item.id];
+                const learned = learnedSalad[item.id];
+                const prevQty = saved ? saved.prevLeft : (pan ? pan.qty : 0);
+                const openVal = txVal(item.id, 'SALAD_BAR_USE');
+                const leftVal = saved ? saved.endLeft : (pan ? pan.qty : '');
+                const discVal = saved && saved.discarded > 0 ? saved.discarded : '';
+                const panExpired = pan && pan.use_by_date < selectedDate;
+                const panSoon = pan && !panExpired && pan.use_by_date <= addDays(selectedDate, 1);
+                const panBadge = pan
+                  ? `<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${panExpired ? 'bg-red-100 text-red-700' : panSoon ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}">In Pan: ${pan.qty} ${item.unit} · Use by ${pan.use_by_date}</span>`
+                  : '';
+                const learnBadge = learned && learned.daysTracked > 0
+                  ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">🧠 ~${learned.avgPerDay}/day</span>`
+                  : '';
+                return `
+                  <div class="flex flex-wrap items-center justify-between gap-2 border rounded-lg p-2.5 ${pan ? 'bg-blue-50/35 border-blue-200/80' : 'bg-white'} text-xs" data-sb-row="${item.id}" data-prev-left="${prevQty}">
+                    <div class="min-w-[190px] flex-1">
+                      <div class="font-semibold text-slate-900">${item.name}${panBadge}${learnBadge}</div>
+                      <div class="text-[11px] text-slate-500">${item.zone} · Storage On Hand: <strong>${item.on_hand} ${item.unit}</strong></div>
                     </div>
-                    <div>
-                      <span class="block text-[10px] font-semibold text-red-600 text-center">Waste</span>
-                      <input type="number" step="0.25" min="0" placeholder="0" data-sb-waste="${item.id}" value="${txVal(item.id, 'WASTE')}" class="w-16 border border-red-200 rounded-md px-1.5 py-1 text-xs text-right bg-white" />
+                    <div class="flex flex-wrap items-end gap-1.5 shrink-0">
+                      <div>
+                        <span class="block text-[10px] font-semibold text-slate-500 text-center">Opened</span>
+                        <input type="number" step="0.25" min="0" placeholder="0" data-sb-open="${item.id}" value="${openVal}" class="w-16 border border-slate-300 rounded-md px-1.5 py-1 text-xs text-right bg-white" />
+                      </div>
+                      <div>
+                        <span class="block text-[10px] font-semibold text-blue-700 text-center">Approx Left</span>
+                        <input type="number" step="0.25" min="0" placeholder="—" data-sb-left="${item.id}" value="${leftVal}" class="w-20 border border-blue-300 rounded-md px-1.5 py-1 text-xs text-right bg-white font-semibold" />
+                      </div>
+                      <div>
+                        <span class="block text-[10px] font-semibold text-red-600 text-center">Discarded</span>
+                        <input type="number" step="0.25" min="0" placeholder="0" data-sb-discard="${item.id}" value="${discVal}" class="w-16 border border-red-200 rounded-md px-1.5 py-1 text-xs text-right bg-white" />
+                      </div>
+                      ${prevQty > 0 ? `<button type="button" data-sb-toss="${item.id}" data-toss-qty="${prevQty}" class="px-2 py-1 rounded-md text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100">Toss</button>` : ''}
                     </div>
                   </div>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
           </div>
         `).join('')}
@@ -261,6 +286,18 @@ export function renderEod(el, targetDate = null) {
     renderEod(el, selectedDate);
   };
 
+  el.querySelectorAll('[data-sb-toss]').forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.sbToss;
+      const qty = Number(btn.dataset.tossQty || 0);
+      const leftInp = el.querySelector(`[data-sb-left="${id}"]`);
+      const discInp = el.querySelector(`[data-sb-discard="${id}"]`);
+      if (discInp) discInp.value = String(qty);
+      if (leftInp) leftInp.value = '0';
+      window.showToast('Marked pan for discard — click Save EOD to finalize');
+    };
+  });
+
   el.querySelectorAll('[data-eod-email-po]').forEach(btn => {
     btn.onclick = async () => {
       const entry = orderInfo?.pendingVendors?.find(v => v.vendor === btn.dataset.eodEmailPo);
@@ -278,6 +315,7 @@ export function renderEod(el, targetDate = null) {
     const left = Math.max(0, cooked - served);
     const txRows = [];
     const beverageTags = [];
+    const saladPanUpdates = [];
 
     el.querySelectorAll('[data-main-item]').forEach(inp => {
       const q = Number(inp.value);
@@ -319,13 +357,36 @@ export function renderEod(el, targetDate = null) {
       });
     });
 
-    el.querySelectorAll('[data-sb-use]').forEach(inp => {
-      const q = Number(inp.value);
-      if (q > 0) txRows.push({ item_id: inp.dataset.sbUse, tx_type: 'SALAD_BAR_USE', qty: q, note: 'Salad Bar' });
-    });
-    el.querySelectorAll('[data-sb-waste]').forEach(inp => {
-      const q = Number(inp.value);
-      if (q > 0) txRows.push({ item_id: inp.dataset.sbWaste, tx_type: 'WASTE', qty: q, note: 'Salad Bar Waste' });
+    el.querySelectorAll('[data-sb-row]').forEach(row => {
+      const id = row.dataset.sbRow;
+      const item = state.inventory.find(i => i.id === id);
+      if (!item) return;
+      const prevLeft = Number(row.dataset.prevLeft || 0);
+      const openVal = Number(row.querySelector(`[data-sb-open="${id}"]`)?.value || 0);
+      const leftRaw = row.querySelector(`[data-sb-left="${id}"]`)?.value ?? '';
+      const discVal = Number(row.querySelector(`[data-sb-discard="${id}"]`)?.value || 0);
+      const endLeft = leftRaw === '' ? 0 : Math.max(0, Number(leftRaw));
+
+      if (openVal > 0) {
+        txRows.push({ item_id: id, tx_type: 'SALAD_BAR_USE', qty: openVal, note: 'Salad Bar Opened' });
+      }
+      if (openVal > 0 || discVal > 0 || leftRaw !== '' || prevLeft > 0) {
+        const consumed = Math.max(0, r2(prevLeft + openVal - endLeft - discVal));
+        const shelfDays = item.salad_bar_bay === 'Dressings' ? 7 : 3;
+        saladPanUpdates.push({
+          item_id: item.id,
+          item_name: item.name,
+          unit: item.unit,
+          zone: item.zone,
+          prevLeft,
+          opened: openVal,
+          endLeft,
+          discarded: discVal,
+          consumed,
+          patrons: served || cooked || 40,
+          use_by_date: addDays(selectedDate, shelfDays)
+        });
+      }
     });
 
     let leftoverTag = null;
@@ -353,9 +414,10 @@ export function renderEod(el, targetDate = null) {
         eod_notes: el.querySelector('#eod-notes').value.trim(),
         txRows,
         leftoverTag,
-        beverageTags
+        beverageTags,
+        saladPanUpdates
       });
-      window.showToast(leftoverTag ? `Saved EOD, Carton Dates & Leftover Tag for ${selectedDate}!` : `Saved EOD & Beverage Carton Dates for ${selectedDate}!`);
+      window.showToast(`Saved EOD, Salad Bar Pans & Carton Dates for ${selectedDate}!`);
       window.navigateTo(leftoverTag ? 'tags' : 'inventory');
     } catch (err) {
       window.showToast(err.message, true);
