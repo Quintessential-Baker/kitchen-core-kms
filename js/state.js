@@ -257,3 +257,62 @@ export async function addMenuDate(entry) {
   if (error) throw error;
   await loadAll();
 }
+
+let realtimeChannel = null;
+let syncTimer = null;
+
+export function startCloudSync(onSynced) {
+  if (!sb) return;
+  const triggerSync = () => {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(async () => {
+      if (!navigator.onLine) return;
+      try {
+        await loadAll();
+        if (onSynced) onSynced();
+      } catch (_) {}
+    }, 600);
+  };
+
+  if (!realtimeChannel) {
+    realtimeChannel = sb
+      .channel('core_kms_live')
+      .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
+        if (String(payload.table || '').startsWith('core_')) triggerSync();
+      })
+      .subscribe();
+  }
+
+  if (!window._coreSyncBound) {
+    window._coreSyncBound = true;
+    window.addEventListener('online', triggerSync);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') triggerSync();
+    });
+    setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) triggerSync();
+    }, 60000);
+  }
+}
+
+export async function restoreBackupToCloud(payload) {
+  if (!sb) throw new Error('Supabase not configured');
+  const d = payload?.data || payload;
+  const tables = [
+    ['core_inventory', 'id'],
+    ['core_recipes', 'id'],
+    ['core_menu_plan', 'service_date'],
+    ['core_transactions', 'id'],
+    ['core_temp_logs', 'log_date'],
+    ['core_purchase_orders', 'id'],
+    ['core_storage_tags', 'id']
+  ];
+  for (const [table, conflictCol] of tables) {
+    const rows = d[table];
+    if (Array.isArray(rows) && rows.length) {
+      const { error } = await sb.from(table).upsert(rows, { onConflict: conflictCol });
+      if (error) throw new Error(`${table}: ${error.message}`);
+    }
+  }
+  await loadAll();
+}
