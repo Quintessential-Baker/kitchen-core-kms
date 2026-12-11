@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Salvation Army Kitchen — Core KMS</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <meta name="theme-color" content="#b91c1c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Kitchen Core" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -30,7 +37,7 @@
         <button data-tab="eod" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">EOD Entry</button>
         <button data-tab="tags" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Leftovers, Tags &amp; Waste</button>
         <button data-tab="temps" class="nav-btn px-3 py-1.5 rounded text-sm font-semibold bg-red-800 hover:bg-red-900">Temp Logs</button>
-        <button id="btn-config" class="px-3 py-1.5 rounded text-sm font-semibold bg-red-950/60 hover:bg-red-950">⚙ Setup</button>
+        <button id="btn-config" class="px-3 py-1.5 rounded text-sm font-semibold bg-red-950/60 hover:bg-red-950">⚙ Setup &amp; Backup</button>
       </nav>
     </div>
   </header>
@@ -41,31 +48,43 @@
   <div id="toast" class="fixed bottom-4 right-4 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50"></div>
 
   <div id="config-modal" class="fixed inset-0 hidden bg-black/50 flex items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-3">
-      <h2 class="text-base font-bold">Supabase Connection</h2>
-      <p class="text-xs text-slate-600">Saved locally in your browser. Find both in Supabase → Project Settings → API.</p>
-      <div>
-        <label class="block text-xs font-semibold mb-1">Project URL</label>
-        <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border rounded px-3 py-2 text-sm" />
+    <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+      <div class="space-y-3">
+        <h2 class="text-base font-bold">Supabase Connection</h2>
+        <p class="text-xs text-slate-600">Saved locally in your browser. Find both in Supabase → Project Settings → API.</p>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Project URL</label>
+          <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full border rounded px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Publishable / Anon Key</label>
+          <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border rounded px-3 py-2 text-sm" />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded">Cancel</button>
+          <button id="cfg-save" class="px-4 py-1.5 text-sm font-semibold bg-red-700 text-white rounded">Save &amp; Connect</button>
+        </div>
       </div>
-      <div>
-        <label class="block text-xs font-semibold mb-1">Publishable / Anon Key</label>
-        <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border rounded px-3 py-2 text-sm" />
-      </div>
-      <div class="flex justify-end gap-2 pt-2">
-        <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded">Cancel</button>
-        <button id="cfg-save" class="px-4 py-1.5 text-sm font-semibold bg-red-700 text-white rounded">Save &amp; Connect</button>
+
+      <div class="border-t pt-3 space-y-2">
+        <h3 class="text-sm font-bold">Live Data Backup</h3>
+        <p class="text-xs text-slate-600">Downloads all inventory, recipes, menus, transactions, temp logs, POs, and tags as a JSON snapshot to your Downloads folder.</p>
+        <button id="btn-export-json" class="w-full py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded">⬇ Download Full JSON Backup</button>
       </div>
     </div>
   </div>
 
   <script type="module">
-    import { initSupabase, loadAll, state } from './js/state.js';
+    import { initSupabase, loadAll, state, todayStr } from './js/state.js';
     import { renderInventory } from './js/views/inventory.js';
     import { renderMenu } from './js/views/menu.js';
     import { renderEod } from './js/views/eod.js';
     import { renderTagsWaste } from './js/views/tags_waste.js';
     import { renderTemps } from './js/views/temps.js';
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
 
     let currentTab = 'inventory';
     let eodTargetDate = null;
@@ -100,7 +119,7 @@
       if (!state.connected) {
         el.innerHTML = `<div class="bg-white border rounded-xl p-6 text-center max-w-md mx-auto mt-8 space-y-3">
           <h2 class="font-bold text-base">Connect Your Supabase Project</h2>
-          <p class="text-sm text-slate-600">Click <strong>⚙ Setup</strong> above and enter your Supabase URL and Publishable Key.</p>
+          <p class="text-sm text-slate-600">Click <strong>⚙ Setup &amp; Backup</strong> above and enter your Supabase URL and Publishable Key.</p>
           <button onclick="document.getElementById('btn-config').click()" class="px-4 py-2 bg-red-700 text-white text-sm font-semibold rounded">Open Setup</button>
         </div>`;
         return;
@@ -130,10 +149,33 @@
       await boot();
     };
 
+    document.getElementById('btn-export-json').onclick = () => {
+      const payload = {
+        exported_at: new Date().toISOString(),
+        app: 'kitchen-core-kms',
+        data: {
+          core_inventory: state.inventory,
+          core_recipes: state.recipes,
+          core_menu_plan: state.menu,
+          core_transactions: state.transactions,
+          core_temp_logs: state.temps,
+          core_purchase_orders: state.pos,
+          core_storage_tags: state.tags
+        }
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `kitchen-core-backup-${todayStr()}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      window.showToast('JSON backup downloaded to Downloads!');
+    };
+
     async function boot() {
       const statusEl = document.getElementById('sync-status');
       if (!initSupabase()) {
-        statusEl.textContent = 'Not connected — click ⚙ Setup';
+        statusEl.textContent = 'Not connected — click ⚙ Setup & Backup';
         window.render();
         return;
       }
