@@ -1,4 +1,4 @@
-import { state, saveEodEntry, r2, addDays } from '../state.js';
+import { state, saveEodEntry, getWeeklyOrderBannerInfo, dispatchVendorOrderEmail, r2, addDays } from '../state.js';
 
 let selectedDate = null;
 
@@ -30,6 +30,7 @@ export function renderEod(el, targetDate = null) {
     };
   });
 
+  const orderInfo = selectedDate ? getWeeklyOrderBannerInfo(selectedDate) : null;
   const saladByStation = (bay) => state.inventory.filter(i => i.salad_bar_bay === bay);
   const txVal = (itemId, type) => {
     const t = existingTx.find(x => x.item_id === itemId && x.tx_type === type);
@@ -135,6 +136,29 @@ export function renderEod(el, targetDate = null) {
         `).join('')}
       </section>
 
+      ${orderInfo ? `
+        <section class="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-sm text-amber-950">
+                3. Weekly Order Reminder — Items Need Ordered
+                ${orderInfo.shiftedEarly ? `<span class="ml-1.5 px-2 py-0.5 rounded bg-white text-[10px] font-bold text-red-700 border border-red-200">Holiday Shift (from Fri ${orderInfo.friday})</span>` : ''}
+              </h3>
+              <p class="text-xs text-amber-900/80">Today is this week's order day and these vendors still have items below Adaptive Par (not yet emailed this week):</p>
+            </div>
+            <button type="button" onclick="window.navigateTo('inventory')" class="text-xs font-bold text-amber-950 underline">Review Full PO →</button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${orderInfo.pendingVendors.map(v => `
+              <button type="button" data-eod-email-po="${v.vendor}" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-700 hover:bg-red-800 text-white shadow-sm">
+                ✉ Email ${v.vendor} Order (${v.lines.length} items)
+              </button>
+            `).join('')}
+          </div>
+          <p class="text-[11px] text-amber-900/75">Opens the device's mail app pre-addressed to Amy Tebay &amp; Major Darlene Means. Tip: Save today's EOD first so today's usage is included in the order counts.</p>
+        </section>
+      ` : ''}
+
       <div class="flex items-center justify-between">
         <button type="button" onclick="window.navigateTo('temps')" class="text-xs font-semibold text-slate-600 underline">Log Temps &amp; Cleaning for This Day →</button>
         <button type="submit" class="px-5 py-2.5 bg-red-700 hover:bg-red-800 text-white text-sm font-bold rounded-lg shadow">
@@ -148,6 +172,16 @@ export function renderEod(el, targetDate = null) {
     selectedDate = e.target.value;
     renderEod(el, selectedDate);
   };
+
+  el.querySelectorAll('[data-eod-email-po]').forEach(btn => {
+    btn.onclick = async () => {
+      const entry = orderInfo?.pendingVendors?.find(v => v.vendor === btn.dataset.eodEmailPo);
+      if (!entry) return;
+      await dispatchVendorOrderEmail(entry.vendor, entry.lines, orderInfo.upcomingCount);
+      window.showToast(`Opened ${entry.vendor} order email & marked SENT for this week`);
+      renderEod(el, selectedDate);
+    };
+  });
 
   el.querySelector('#eod-form').onsubmit = async (e) => {
     e.preventDefault();

@@ -431,8 +431,8 @@ function isUsHoliday(dateStr) {
   return false;
 }
 
-export function getWeeklyOrderBannerInfo() {
-  const today = todayStr();
+export function getWeeklyOrderBannerInfo(refDate = null) {
+  const today = refDate || todayStr();
   const dt = new Date(`${today}T12:00:00`);
   const dow = dt.getDay();
   const monday = addDays(today, dow === 0 ? -6 : 1 - dow);
