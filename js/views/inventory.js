@@ -469,7 +469,16 @@ export function renderInventory(el) {
 
   el.querySelectorAll('[data-inv-sub]').forEach(b => b.onclick = () => { subTab = b.dataset.invSub; renderInventory(el); });
   el.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { activeFilter = b.dataset.filter; renderInventory(el); });
-  el.querySelector('#inv-search').oninput = (e) => { searchTerm = e.target.value; renderInventory(el); };
+  el.querySelector('#inv-search').oninput = (e) => {
+    searchTerm = e.target.value;
+    const pos = e.target.selectionStart ?? searchTerm.length;
+    renderInventory(el);
+    const next = el.querySelector('#inv-search');
+    if (next) {
+      next.focus();
+      try { next.setSelectionRange(pos, pos); } catch (_) {}
+    }
+  };
   el.querySelector('#btn-toggle-add-item').onclick = () => { showAddForm = !showAddForm; renderInventory(el); };
 
   el.querySelectorAll('[data-move-zone]').forEach(sel => {
