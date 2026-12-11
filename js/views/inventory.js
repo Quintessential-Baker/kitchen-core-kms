@@ -17,6 +17,27 @@ let auditZone = 'Walk-In Cooler';
 let auditDraft = {};
 let auditReview = null;
 
+const DEFAULT_ORDER_EMAILS = 'amy.tebay@use.salvationarmy.org, darlene.means@use.salvationarmy.org';
+
+function buildOrderEmail(vendor, lines, upcomingCount) {
+  const subject = `Kitchen Order Request — ${vendor} (${todayStr()})`;
+  const body = [
+    'Hi Amy & Major Darlene,',
+    '',
+    `Here is the Kitchen Order Request for ${vendor} covering ${upcomingCount} upcoming service day(s) at The Salvation Army Butler (313 W. Cunningham St.):`,
+    '',
+    ...lines.map(l => `- [${l.id}] ${l.name} — Order ${l.orderQty} ${l.unit} (On hand: ${l.on_hand} | Adaptive Par: ${l.par} | ${l.reason})`),
+    '',
+    `Total Items Requested: ${lines.length}`,
+    '',
+    'Please let me know if any adjustments are needed before placing the order.',
+    '',
+    'Thank you,',
+    'Salvation Army Butler — Kitchen Core KMS'
+  ].join('\n');
+  return { subject, body };
+}
+
 function buildPoPrintHtml(vendor, lines, upcomingCount) {
   return `
     <div style="font-family: system-ui, sans-serif;">
@@ -328,6 +349,7 @@ export function renderInventory(el) {
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <h3 class="font-bold text-sm text-slate-900">${vendor} <span class="text-slate-500 font-normal">(${lines.length} items)</span></h3>
               <div class="flex gap-1.5">
+                <button data-email-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-blue-700 text-white rounded-lg hover:bg-blue-800">✉ Email Order</button>
                 <button data-print-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-slate-800 text-white rounded-lg hover:bg-slate-900">🖨 Print PO</button>
                 <button data-save-po="${vendor}" class="px-2.5 py-1 text-xs font-semibold bg-red-700 text-white rounded-lg hover:bg-red-800">Save Draft PO</button>
               </div>
@@ -510,6 +532,22 @@ export function renderInventory(el) {
       window.showToast(lockPar ? `Locked Manual Par (${parVal}) for ${item.name}` : `Reset ${item.name} to Auto-Adaptive Par`);
       renderInventory(el);
     } catch (e) { window.showToast(e.message, true); }
+  });
+
+  el.querySelectorAll('[data-email-po]').forEach(b => b.onclick = async () => {
+    const vendor = b.dataset.emailPo;
+    const lines = po.byVendor[vendor] || [];
+    const to = (localStorage.getItem('core_order_emails') || DEFAULT_ORDER_EMAILS).trim();
+    const mode = localStorage.getItem('core_mail_mode') || 'mailto';
+    const { subject, body } = buildOrderEmail(vendor, lines, po.upcomingCount);
+    try { await navigator.clipboard.writeText(`${subject}\n\n${body}`); } catch (_) {}
+    if (mode === 'gmail') {
+      const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.open(url, '_blank');
+    } else {
+      window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
+    window.showToast(`Opened ${vendor} order email to Amy & Major Darlene (also copied to clipboard)`);
   });
 
   el.querySelectorAll('[data-print-po]').forEach(b => b.onclick = () => {

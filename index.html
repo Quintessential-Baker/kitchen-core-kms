@@ -79,6 +79,20 @@
           <label class="block text-xs font-semibold mb-1">Publishable / Anon Key</label>
           <input id="cfg-key" type="password" placeholder="sb_publishable_..." class="w-full border rounded-lg px-3 py-2 text-sm" />
         </div>
+        <div class="border-t pt-3 space-y-2">
+          <h3 class="text-sm font-bold text-slate-900">Order Request Email Recipients</h3>
+          <div>
+            <label class="block text-xs font-semibold mb-1">To (comma-separated)</label>
+            <input id="cfg-order-emails" type="text" placeholder="amy.tebay@use.salvationarmy.org, darlene.means@use.salvationarmy.org" class="w-full border rounded-lg px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Open Email Using</label>
+            <select id="cfg-mail-mode" class="w-full border rounded-lg px-3 py-2 text-xs bg-white">
+              <option value="mailto">Default Mail App (Apple Mail / iPad)</option>
+              <option value="gmail">Gmail Web (Browser Tab)</option>
+            </select>
+          </div>
+        </div>
         <div class="flex justify-end gap-2">
           <button id="cfg-cancel" class="px-3 py-1.5 text-sm border rounded-lg hover:bg-slate-50">Cancel</button>
           <button id="cfg-save" class="px-4 py-1.5 text-sm font-bold bg-red-700 hover:bg-red-800 text-white rounded-lg">Save &amp; Connect</button>
@@ -195,15 +209,20 @@
     };
 
     const modal = document.getElementById('config-modal');
+    const DEFAULT_ORDER_EMAILS = 'amy.tebay@use.salvationarmy.org, darlene.means@use.salvationarmy.org';
     document.getElementById('btn-config').onclick = () => {
       document.getElementById('cfg-url').value = localStorage.getItem('core_sb_url') || '';
       document.getElementById('cfg-key').value = localStorage.getItem('core_sb_key') || '';
+      document.getElementById('cfg-order-emails').value = localStorage.getItem('core_order_emails') || DEFAULT_ORDER_EMAILS;
+      document.getElementById('cfg-mail-mode').value = localStorage.getItem('core_mail_mode') || 'mailto';
       modal.classList.remove('hidden');
     };
     document.getElementById('cfg-cancel').onclick = () => modal.classList.add('hidden');
     document.getElementById('cfg-save').onclick = async () => {
       localStorage.setItem('core_sb_url', document.getElementById('cfg-url').value.trim());
       localStorage.setItem('core_sb_key', document.getElementById('cfg-key').value.trim());
+      localStorage.setItem('core_order_emails', document.getElementById('cfg-order-emails').value.trim() || DEFAULT_ORDER_EMAILS);
+      localStorage.setItem('core_mail_mode', document.getElementById('cfg-mail-mode').value || 'mailto');
       modal.classList.add('hidden');
       await boot();
     };
