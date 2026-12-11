@@ -415,3 +415,93 @@ export async function logSentPO(vendor, lines) {
   if (error) throw error;
   await loadAll();
 }
+
+function isUsHoliday(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  const dow = dt.getUTCDay();
+  const nthDow = Math.ceil(d / 7);
+  const fixed = [`${y}-01-01`, `${y}-06-19`, `${y}-07-04`, `${y}-11-11`, `${y}-12-24`, `${y}-12-25`];
+  if (fixed.includes(dateStr)) return true;
+  if (m === 1 && dow === 1 && nthDow === 3) return true;
+  if (m === 5 && dow === 1 && d > 24) return true;
+  if (m === 9 && dow === 1 && nthDow === 1) return true;
+  if (m === 11 && dow === 4 && nthDow === 4) return true;
+  if (m === 11 && dow === 5 && d >= 23 && d <= 29) return true;
+  return false;
+}
+
+export function getWeeklyOrderBannerInfo() {
+  const today = todayStr();
+  const dt = new Date(`${today}T12:00:00`);
+  const dow = dt.getDay();
+  const monday = addDays(today, dow === 0 ? -6 : 1 - dow);
+  const friday = addDays(monday, 4);
+  const closedSet = new Set(state.menu.filter(m => m.status === 'CLOSED').map(m => m.service_date));
+
+  let targetSendDay = friday;
+  for (let offset = 4; offset >= 0; offset--) {
+    const candidate = addDays(monday, offset);
+    if (!isUsHoliday(candidate) && !closedSet.has(candidate)) {
+      targetSendDay = candidate;
+      break;
+    }
+  }
+
+  if (today < targetSendDay) return null;
+
+  const nextMon = addDays(monday, 7);
+  const nextWeekDates = [0, 1, 2, 4].map(o => addDays(nextMon, o));
+  if (nextWeekDates.every(d => closedSet.has(d) || isUsHoliday(d))) return null;
+
+  const sentThisWeek = new Set(
+    state.pos
+      .filter(p => p.status === 'SENT' && String(p.created_at || '').slice(0, 10) >= monday)
+      .map(p => p.vendor)
+  );
+
+  const po = computePoSuggestions();
+  const pendingVendors = Object.entries(po.byVendor)
+    .filter(([vendor, lines]) => lines.length > 0 && !sentThisWeek.has(vendor))
+    .map(([vendor, lines]) => ({ vendor, lines }));
+
+  if (!pendingVendors.length) return null;
+
+  return {
+    today,
+    targetSendDay,
+    friday,
+    shiftedEarly: targetSendDay !== friday,
+    upcomingCount: po.upcomingCount,
+    pendingVendors
+  };
+}
+
+export async function dispatchVendorOrderEmail(vendor, lines, upcomingCount) {
+  const defaultEmails = 'amy.tebay@use.salvationarmy.org, darlene.means@use.salvationarmy.org';
+  const to = (localStorage.getItem('core_order_emails') || state.settings?.order_emails || defaultEmails).trim();
+  const mode = localStorage.getItem('core_mail_mode') || 'mailto';
+  const subject = `Kitchen Order Request — ${vendor} (${todayStr()})`;
+  const body = [
+    'Hi Amy & Major Darlene,',
+    '',
+    `Here is the Kitchen Order Request for ${vendor} covering ${upcomingCount} upcoming service day(s) at The Salvation Army Butler (313 W. Cunningham St.):`,
+    '',
+    ...lines.map(l => `- [${l.id}] ${l.name} — Order ${l.orderQty} ${l.unit} (On hand: ${l.on_hand} | Adaptive Par: ${l.par} | ${l.reason})`),
+    '',
+    `Total Items Requested: ${lines.length}`,
+    '',
+    'Please let me know if any adjustments are needed before placing the order.',
+    '',
+    'Thank you,',
+    'Salvation Army Butler — Kitchen Core KMS'
+  ].join('\n');
+
+  try { await navigator.clipboard.writeText(`${subject}\n\n${body}`); } catch (_) {}
+  if (mode === 'gmail') {
+    window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank');
+  } else {
+    window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
+  try { await logSentPO(vendor, lines); } catch (_) {}
+}

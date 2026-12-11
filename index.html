@@ -54,6 +54,7 @@
     </div>
   </header>
 
+  <div id="order-banner" class="max-w-6xl w-full mx-auto px-4 pt-4 hidden"></div>
   <main id="app" class="max-w-6xl w-full mx-auto px-4 py-5 flex-1"></main>
 
   <footer class="border-t border-slate-200 bg-white/80 text-[11px] text-slate-500">
@@ -112,7 +113,7 @@
   </div>
 
   <script type="module">
-    import { initSupabase, loadAll, startCloudSync, restoreBackupToCloud, saveSetting, state, todayStr } from './js/state.js';
+    import { initSupabase, loadAll, startCloudSync, restoreBackupToCloud, saveSetting, getWeeklyOrderBannerInfo, dispatchVendorOrderEmail, state, todayStr } from './js/state.js';
     import { renderInventory } from './js/views/inventory.js';
     import { renderMenu } from './js/views/menu.js';
     import { renderEod } from './js/views/eod.js';
@@ -173,7 +174,45 @@
       render();
     };
 
+    function renderOrderBanner() {
+      const box = document.getElementById('order-banner');
+      if (!box || !state.connected) { if (box) box.classList.add('hidden'); return; }
+      const info = getWeeklyOrderBannerInfo();
+      if (!info) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      const nowHr = new Date().getHours();
+      const urgent = nowHr >= 15;
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="rounded-xl border ${urgent ? 'border-red-300 bg-red-50 text-red-950' : 'border-amber-300 bg-amber-50 text-amber-950'} px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div class="text-xs sm:text-sm">
+            <div class="font-extrabold">
+              ${urgent ? '⏰ Weekly Order Due (4:00 PM Cutoff)' : '📋 Weekly Order Ready to Send'}
+              ${info.shiftedEarly ? `<span class="ml-1.5 px-2 py-0.5 rounded bg-white/80 text-[11px] font-bold">Holiday Shift: moved early from Fri ${info.friday}</span>` : ''}
+            </div>
+            <div class="text-xs opacity-85 mt-0.5">Not yet emailed this week to Amy Tebay &amp; Major Darlene Means:</div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${info.pendingVendors.map(v => `
+              <button data-banner-email="${v.vendor}" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-700 hover:bg-red-800 text-white shadow-sm">
+                ✉ Email ${v.vendor} (${v.lines.length})
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      box.querySelectorAll('[data-banner-email]').forEach(btn => {
+        btn.onclick = async () => {
+          const entry = info.pendingVendors.find(v => v.vendor === btn.dataset.bannerEmail);
+          if (!entry) return;
+          await dispatchVendorOrderEmail(entry.vendor, entry.lines, info.upcomingCount);
+          window.showToast(`Opened ${entry.vendor} order email & marked SENT for this week`);
+          window.render();
+        };
+      });
+    }
+
     window.render = () => {
+      renderOrderBanner();
       const el = document.getElementById('app');
       if (!state.connected) {
         el.innerHTML = `<div class="bg-white border border-slate-200 rounded-2xl p-6 text-center max-w-md mx-auto mt-10 space-y-3 shadow-sm">
