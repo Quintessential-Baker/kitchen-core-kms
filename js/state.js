@@ -98,7 +98,7 @@ export async function syncInventoryOnHand(itemIds = null) {
   );
 }
 
-export async function saveEodEntry({ service_date, cooked_portions, served_portions, eod_notes, txRows, leftoverTag }) {
+export async function saveEodEntry({ service_date, cooked_portions, served_portions, eod_notes, txRows, leftoverTag, beverageTags = [] }) {
   const leftovers = Math.max(0, Number(cooked_portions || 0) - Number(served_portions || 0));
   const prevAffected = state.transactions
     .filter(t => t.service_date === service_date && ['EOD_USE', 'SALAD_BAR_USE', 'WASTE'].includes(t.tx_type))
@@ -141,6 +141,26 @@ export async function saveEodEntry({ service_date, cooked_portions, served_porti
   if (leftoverTag) {
     const { error: tagErr } = await sb.from('core_storage_tags').insert(leftoverTag);
     if (tagErr) throw tagErr;
+  }
+
+  if (Array.isArray(beverageTags) && beverageTags.length) {
+    for (const bt of beverageTags) {
+      const existing = state.tags.find(
+        t => t.status === 'ACTIVE' && t.category === 'Beverage Carton' && t.item_name === bt.item_name
+      );
+      if (existing) {
+        if (existing.use_by_date !== bt.use_by_date || existing.qty_label !== bt.qty_label) {
+          const { error: upErr } = await sb
+            .from('core_storage_tags')
+            .update({ use_by_date: bt.use_by_date, prep_date: service_date, qty_label: bt.qty_label })
+            .eq('id', existing.id);
+          if (upErr) throw upErr;
+        }
+      } else {
+        const { error: insTagErr } = await sb.from('core_storage_tags').insert(bt);
+        if (insTagErr) throw insTagErr;
+      }
+    }
   }
 
   await loadAll();

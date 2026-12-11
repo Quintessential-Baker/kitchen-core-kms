@@ -1,4 +1,4 @@
-const CACHE = 'kitchen-core-v13';
+const CACHE = 'kitchen-core-v14';
 const ASSETS = [
   './',
   './index.html',

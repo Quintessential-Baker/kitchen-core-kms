@@ -419,7 +419,7 @@ export function renderInventory(el) {
             <label class="block text-[11px] font-semibold text-slate-600 mb-1">Vendor</label>
             <select id="ni-vendor" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
               <option value="Jordan Banana">Jordan Banana</option>
-              <option value="Marberger Dairy">Marberger Dairy</option>
+              <option value="Marburger Dairy">Marburger Dairy</option>
             </select>
           </div>
           <div>

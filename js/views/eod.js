@@ -30,6 +30,20 @@ export function renderEod(el, targetDate = null) {
     };
   });
 
+  const drinkOrder = ['KC-103', 'KC-102', 'KC-114', 'KC-115', 'KD-101'];
+  const drinkItems = state.inventory
+    .filter(i => drinkOrder.includes(i.id) || /carton|coffee/i.test(`${i.name} ${i.unit}`))
+    .sort((a, b) => {
+      const ia = drinkOrder.indexOf(a.id);
+      const ib = drinkOrder.indexOf(b.id);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+  const getActiveDrinkExp = (itemName) => {
+    const tag = state.tags.find(t => t.status === 'ACTIVE' && t.category === 'Beverage Carton' && t.item_name === itemName);
+    return tag ? tag.use_by_date : '';
+  };
+
   const orderInfo = selectedDate ? getWeeklyOrderBannerInfo(selectedDate) : null;
   const saladByStation = (bay) => state.inventory.filter(i => i.salad_bar_bay === bay);
   const txVal = (itemId, type) => {
@@ -45,7 +59,7 @@ export function renderEod(el, targetDate = null) {
             <h2 class="font-bold text-base">End-of-Day (EOD) Entry — Past or Today</h2>
             <p class="text-xs text-slate-500">Inventory auto-deducts from Cooked portions across all 6 storage zones; Leftovers calculate from Cooked − Served.</p>
           </div>
-          <select id="eod-date" class="border rounded px-3 py-2 text-sm font-semibold">
+          <select id="eod-date" class="border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold bg-white">
             ${openDays.map(d => `
               <option value="${d.service_date}" ${d.service_date === selectedDate ? 'selected' : ''}>
                 ${d.service_date} — ${d.title} (${d.status})
@@ -56,16 +70,16 @@ export function renderEod(el, targetDate = null) {
 
         <div class="grid sm:grid-cols-3 gap-3 pt-2">
           <div>
-            <label class="block text-xs font-semibold mb-1">Portions Cooked</label>
-            <input id="eod-cooked" type="number" min="0" value="${cookedVal}" class="w-full border rounded px-3 py-2 text-sm" />
+            <label class="block text-xs font-semibold mb-1 text-slate-700">Portions Cooked</label>
+            <input id="eod-cooked" type="number" min="0" value="${cookedVal}" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
           </div>
           <div>
-            <label class="block text-xs font-semibold mb-1">Patrons Served</label>
-            <input id="eod-served" type="number" min="0" value="${servedVal}" class="w-full border rounded px-3 py-2 text-sm" />
+            <label class="block text-xs font-semibold mb-1 text-slate-700">Patrons Served</label>
+            <input id="eod-served" type="number" min="0" value="${servedVal}" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
           </div>
           <div>
-            <label class="block text-xs font-semibold mb-1">EOD Notes</label>
-            <input id="eod-notes" type="text" value="${day?.eod_notes || ''}" placeholder="e.g., Light turnout, saved pans" class="w-full border rounded px-3 py-2 text-sm" />
+            <label class="block text-xs font-semibold mb-1 text-slate-700">EOD Notes</label>
+            <input id="eod-notes" type="text" value="${day?.eod_notes || ''}" placeholder="e.g., Light turnout, saved pans" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
           </div>
         </div>
 
@@ -74,7 +88,7 @@ export function renderEod(el, targetDate = null) {
             <input id="eod-save-tag" type="checkbox" class="rounded" />
             Save leftovers (<span id="eod-left-preview">${Math.max(0, cookedVal - servedVal)}</span> portions) as 7-Day FIFO Day-Dot Tag (Use-By: ${addDays(selectedDate, 6)})
           </label>
-          <select id="eod-tag-zone" class="border rounded px-2 py-1 text-xs bg-white">
+          <select id="eod-tag-zone" class="border border-slate-300 rounded-md px-2 py-1 text-xs bg-white">
             <option value="Walk-In Cooler">Walk-In Cooler (7 days)</option>
             <option value="Kitchen Cooler">Kitchen Cooler (7 days)</option>
             <option value="Walk-In Freezer">Walk-In Freezer (30 days)</option>
@@ -93,11 +107,11 @@ export function renderEod(el, targetDate = null) {
                   <div class="text-xs font-semibold">${m.name}</div>
                   <div class="text-[11px] text-slate-500">${m.zone ? `${m.zone} · ` : ''}${m.unit}</div>
                 </div>
-                <input type="number" step="0.25" min="0" data-main-item="${m.item_id}" data-base-qty="${r2((recipe?.ingredients?.find(x => x.item_id === m.item_id)?.qty || 0) / (recipe?.base_servings || 40))}" value="${m.qty}" class="w-20 border rounded px-2 py-1 text-xs text-right bg-white" />
+                <input type="number" step="0.25" min="0" data-main-item="${m.item_id}" data-base-qty="${r2((recipe?.ingredients?.find(x => x.item_id === m.item_id)?.qty || 0) / (recipe?.base_servings || 40))}" value="${m.qty}" class="w-20 border border-slate-300 rounded-md px-2 py-1 text-xs text-right bg-white" />
               </div>
             `).join('')}
           </div>
-        ` : `<p class="text-xs text-slate-500">No linked recipe on this date (Leftovers / Custom meal). Log any extra kitchen or Salad Bar pulls below.</p>`}
+        ` : `<p class="text-xs text-slate-500">No linked recipe on this date (Leftovers / Custom meal). Log any extra kitchen, drink, or Salad Bar pulls below.</p>`}
 
         <div class="pt-3 border-t grid sm:grid-cols-12 gap-2 items-end text-xs">
           <div class="sm:col-span-9">
@@ -114,9 +128,56 @@ export function renderEod(el, targetDate = null) {
         </div>
       </section>
 
+      <section class="bg-white border rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-sm">2. Drinks &amp; Beverage Cartons (Usage, Waste &amp; Carton Dates)</h3>
+            <p class="text-xs text-slate-500">Log cartons served/expired and keep the earliest carton Sell-By date current for FIFO alerts. (Water: tap/pitcher — no stock deduction.)</p>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          ${drinkItems.map(item => {
+            const exp = getActiveDrinkExp(item.name);
+            const isCarton = /carton|milk|lemonade|tea/i.test(`${item.name} ${item.unit}`);
+            const expired = exp && exp < selectedDate;
+            const soon = exp && !expired && exp <= addDays(selectedDate, 2);
+            const expBadge = expired
+              ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">EXPIRED (${exp})</span>`
+              : soon
+              ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">EXPIRES SOON (${exp})</span>`
+              : '';
+            return `
+              <div class="flex flex-wrap items-center justify-between gap-2 border rounded-lg p-2.5 bg-slate-50/70 text-xs">
+                <div class="min-w-[180px] flex-1">
+                  <div class="font-semibold text-slate-900">${item.name}${expBadge}</div>
+                  <div class="text-[11px] text-slate-500">${item.zone} · ${item.vendor} · On hand: <strong>${item.on_hand} ${item.unit}</strong></div>
+                </div>
+                <div class="flex flex-wrap items-end gap-2">
+                  <div>
+                    <span class="block text-[10px] font-semibold text-slate-500 text-center">Used</span>
+                    <input type="number" step="1" min="0" placeholder="0" data-drink-use="${item.id}" value="${txVal(item.id, 'EOD_USE')}" class="w-16 border border-slate-300 rounded-md px-1.5 py-1 text-xs text-right bg-white" />
+                  </div>
+                  <div>
+                    <span class="block text-[10px] font-semibold text-red-600 text-center">Waste/Exp</span>
+                    <input type="number" step="1" min="0" placeholder="0" data-drink-waste="${item.id}" value="${txVal(item.id, 'WASTE')}" class="w-16 border border-red-200 rounded-md px-1.5 py-1 text-xs text-right bg-white" />
+                  </div>
+                  ${isCarton ? `
+                    <div>
+                      <span class="block text-[10px] font-semibold text-blue-700">Earliest Carton Exp.</span>
+                      <input type="date" data-drink-exp="${item.id}" value="${exp}" class="border border-slate-300 rounded-md px-2 py-1 text-xs bg-white" />
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+
       <section class="bg-white border rounded-xl p-4 space-y-4">
         <div>
-          <h3 class="font-bold text-sm">2. Salad Bar Usage &amp; Waste</h3>
+          <h3 class="font-bold text-sm">3. Salad Bar Usage &amp; Waste</h3>
           <p class="text-xs text-slate-500">Enter only items opened/restocked or wasted today (leave blank for 0).</p>
         </div>
 
@@ -152,7 +213,7 @@ export function renderEod(el, targetDate = null) {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="font-bold text-sm text-amber-950">
-                3. Weekly Order Reminder — Items Need Ordered
+                4. Weekly Order Reminder — Items Need Ordered
                 ${orderInfo.shiftedEarly ? `<span class="ml-1.5 px-2 py-0.5 rounded bg-white text-[10px] font-bold text-red-700 border border-red-200">Holiday Shift (from Fri ${orderInfo.friday})</span>` : ''}
               </h3>
               <p class="text-xs text-amber-900/80">Today is this week's order day and these vendors still have items below Adaptive Par (not yet emailed this week):</p>
@@ -216,6 +277,7 @@ export function renderEod(el, targetDate = null) {
     const served = Number(el.querySelector('#eod-served').value || 0);
     const left = Math.max(0, cooked - served);
     const txRows = [];
+    const beverageTags = [];
 
     el.querySelectorAll('[data-main-item]').forEach(inp => {
       const q = Number(inp.value);
@@ -227,6 +289,35 @@ export function renderEod(el, targetDate = null) {
     if (extraId && extraQty > 0) {
       txRows.push({ item_id: extraId, tx_type: 'EOD_USE', qty: extraQty, note: 'Extra Kitchen Pull' });
     }
+
+    el.querySelectorAll('[data-drink-use]').forEach(inp => {
+      const q = Number(inp.value);
+      if (q > 0) txRows.push({ item_id: inp.dataset.drinkUse, tx_type: 'EOD_USE', qty: q, note: 'Daily Drinks Service' });
+    });
+    el.querySelectorAll('[data-drink-waste]').forEach(inp => {
+      const q = Number(inp.value);
+      if (q > 0) txRows.push({ item_id: inp.dataset.drinkWaste, tx_type: 'WASTE', qty: q, note: 'Drink Carton Waste/Expired' });
+    });
+    el.querySelectorAll('[data-drink-exp]').forEach(inp => {
+      const expDate = inp.value;
+      if (!expDate) return;
+      const item = state.inventory.find(i => i.id === inp.dataset.drinkExp);
+      if (!item) return;
+      const usedQ = Number(el.querySelector(`[data-drink-use="${item.id}"]`)?.value || 0);
+      const wasteQ = Number(el.querySelector(`[data-drink-waste="${item.id}"]`)?.value || 0);
+      const estRem = Math.max(0, r2(Number(item.on_hand || 0) - usedQ - wasteQ));
+      beverageTags.push({
+        item_name: item.name,
+        qty_label: `${estRem} ${item.unit}`,
+        category: 'Beverage Carton',
+        zone: item.zone,
+        prep_date: selectedDate,
+        use_by_date: expDate,
+        status: 'ACTIVE',
+        initials: 'WC',
+        notes: 'Tracked via EOD Drinks Check'
+      });
+    });
 
     el.querySelectorAll('[data-sb-use]').forEach(inp => {
       const q = Number(inp.value);
@@ -261,9 +352,10 @@ export function renderEod(el, targetDate = null) {
         served_portions: served,
         eod_notes: el.querySelector('#eod-notes').value.trim(),
         txRows,
-        leftoverTag
+        leftoverTag,
+        beverageTags
       });
-      window.showToast(leftoverTag ? `Saved EOD & created Leftover Tag for ${selectedDate}!` : `Saved EOD for ${selectedDate}!`);
+      window.showToast(leftoverTag ? `Saved EOD, Carton Dates & Leftover Tag for ${selectedDate}!` : `Saved EOD & Beverage Carton Dates for ${selectedDate}!`);
       window.navigateTo(leftoverTag ? 'tags' : 'inventory');
     } catch (err) {
       window.showToast(err.message, true);
