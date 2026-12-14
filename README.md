@@ -11,3 +11,6 @@ Lean, cloud-synced, installable Kitchen Management System (PWA) for **The Salvat
 3. **EOD Entry:** Past-day or today entry for portions cooked/served, auto-deducted recipe & Salad Bar pulls, and 1-click 7-day Leftover Day-Dot Tag creation.
 4. **Leftovers, Tags & Waste:** FIFO Day-Dot expiration tracking, printable labels, and standalone Waste / Spoilage ("Crack") ledger.
 5. **Temps & Cleaning:** Daily HACCP temperature logs (including Salad Bar Bay 1 & Bay 2) plus Daily, Weekly (Friday), and Monthly sanitation checklists with US Letter print sheets.
+
+## iPhone & iPad App
+The same app is packaged for iPhone and iPad with Capacitor and shows as **Salvation Army KMS** on the home screen (it replaces the earlier SA Kitchen app). It adds AirPrint printing, a camera SKU scanner and push alerts for expiring leftover tags and missing temp logs. See [docs/IOS_APP_SETUP.md](docs/IOS_APP_SETUP.md) for setup, TestFlight and App Store steps.

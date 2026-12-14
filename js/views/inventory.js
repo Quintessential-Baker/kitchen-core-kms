@@ -1,4 +1,5 @@
 import { state, computePoSuggestions, logDelivery, updateBaseline, updateItemZone, saveDraftPO, dispatchVendorOrderEmail, addInventoryItem, saveBlindAudit, r2, todayStr } from '../state.js';
+import { isNativeApp, scanBarcodeNative } from '../native.js';
 
 const ZONES = [
   'Walk-In Cooler',
@@ -391,6 +392,7 @@ export function renderInventory(el) {
         </div>
         <div class="flex items-center gap-2">
           <input id="inv-search" type="search" value="${searchTerm}" placeholder="Search item, SKU, zone…" class="border rounded-lg px-3 py-1.5 text-xs w-44" />
+          ${isNativeApp() ? `<button id="btn-scan-sku" title="Scan a barcode or SKU label" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-white hover:bg-slate-900">📷 Scan</button>` : ''}
           <button id="btn-toggle-add-item" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-700 text-white hover:bg-red-800">${showAddForm ? 'Close' : '+ New Item'}</button>
         </div>
       </div>
@@ -503,6 +505,21 @@ export function renderInventory(el) {
     if (next) {
       next.focus();
       try { next.setSelectionRange(pos, pos); } catch (_) {}
+    }
+  };
+  const scanBtn = el.querySelector('#btn-scan-sku');
+  if (scanBtn) scanBtn.onclick = async () => {
+    try {
+      // Barcodes can hold any text: keep only characters a SKU uses before it goes into the page.
+      const code = (await scanBarcodeNative() || '').replace(/[^\w .\-\/#]/g, '').trim().slice(0, 64);
+      if (!code) return;
+      const hit = state.inventory.find(i => String(i.id).toLowerCase() === code.toLowerCase());
+      searchTerm = hit ? String(hit.id) : code;
+      activeFilter = 'ALL';
+      renderInventory(el);
+      window.showToast(hit ? `Found ${hit.name}` : `No item with SKU ${code}. Showing search results.`, !hit);
+    } catch (err) {
+      window.showToast(err.message || 'Scan failed', true);
     }
   };
   el.querySelector('#btn-toggle-add-item').onclick = () => { showAddForm = !showAddForm; renderInventory(el); };

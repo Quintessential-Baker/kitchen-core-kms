@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Salvation Army Butler — Kitchen Core KMS</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -30,6 +30,10 @@
     main table thead th { letter-spacing: 0.03em; font-weight: 700; }
     button { transition: background-color 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease; }
     button:active { transform: scale(0.985); }
+    /* iPhone / iPad app: keep the header and footer clear of the notch and home bar */
+    html.kms-native header { padding-top: env(safe-area-inset-top); }
+    html.kms-native footer { padding-bottom: env(safe-area-inset-bottom); }
+    html.kms-native #toast { bottom: calc(1rem + env(safe-area-inset-bottom)); }
     @page { size: letter portrait; margin: 0.45in; }
     @media print {
       body > *:not(#print-sheet) { display: none !important; }
@@ -131,14 +135,16 @@
   </div>
 
   <script type="module">
-    import { initSupabase, loadAll, startCloudSync, restoreBackupToCloud, saveSetting, getWeeklyOrderBannerInfo, dispatchVendorOrderEmail, state, todayStr } from './js/state.js';
+    import { sb, initSupabase, loadAll, startCloudSync, restoreBackupToCloud, saveSetting, getWeeklyOrderBannerInfo, dispatchVendorOrderEmail, state, todayStr } from './js/state.js';
     import { renderInventory } from './js/views/inventory.js';
     import { renderMenu } from './js/views/menu.js';
     import { renderEod } from './js/views/eod.js';
     import { renderTagsWaste } from './js/views/tags_waste.js';
     import { renderTemps } from './js/views/temps.js';
+    import { isNativeApp, initNativeShell, printPageNative, onCloudConnected } from './js/native.js';
 
-    if ('serviceWorker' in navigator) {
+    // The iPhone app ships its own files, so it skips the website's offline service worker.
+    if ('serviceWorker' in navigator && !isNativeApp()) {
       navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
     }
 
@@ -176,6 +182,10 @@
     window.printSheet = (html) => {
       const sheet = document.getElementById('print-sheet');
       sheet.innerHTML = html;
+      if (isNativeApp()) {
+        printPageNative('Kitchen Core').catch(err => window.showToast(`Print failed: ${err.message || err}`, true));
+        return;
+      }
       window.print();
     };
 
@@ -308,9 +318,22 @@
         }
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const fileName = `kitchen-core-backup-${todayStr()}.json`;
+      if (isNativeApp()) {
+        // The app can't download files: open the iOS share sheet (Save to Files, AirDrop, Mail).
+        const file = new File([blob], fileName, { type: 'application/json' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: fileName })
+            .then(() => window.showToast('Backup shared'))
+            .catch(err => { if (err && err.name !== 'AbortError') window.showToast(`Backup failed: ${err.message}`, true); });
+        } else {
+          window.showToast('Sharing files is not available on this device. Download the backup from the website instead.', true);
+        }
+        return;
+      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `kitchen-core-backup-${todayStr()}.json`;
+      a.download = fileName;
       a.click();
       URL.revokeObjectURL(a.href);
       window.showToast('JSON backup downloaded to Downloads!');
@@ -346,6 +369,7 @@
         await loadAll();
         updateStatusLine(true);
         window.render();
+        onCloudConnected();
         startCloudSync(() => {
           updateStatusLine(true);
           if (!isUserEditing()) window.render();
@@ -357,6 +381,10 @@
         window.render();
       }
     }
+    initNativeShell({
+      supabaseClient: () => sb,
+      onResume: () => { if (state.connected && !isUserEditing()) document.getElementById('btn-sync-now').click(); },
+    });
     boot();
   </script>
 </body>

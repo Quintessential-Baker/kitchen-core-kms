@@ -1,10 +1,11 @@
-const CACHE = 'kitchen-core-v14';
+const CACHE = 'kitchen-core-v15';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icon.svg',
   './js/state.js',
+  './js/native.js',
   './js/views/inventory.js',
   './js/views/menu.js',
   './js/views/eod.js',
