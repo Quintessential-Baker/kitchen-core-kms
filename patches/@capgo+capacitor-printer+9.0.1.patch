@@ -1,0 +1,13 @@
+diff --git a/node_modules/@capgo/capacitor-printer/ios/Sources/PrinterPlugin/Printer.swift b/node_modules/@capgo/capacitor-printer/ios/Sources/PrinterPlugin/Printer.swift
+index 0dd3d88..ac8d05b 100644
+--- a/node_modules/@capgo/capacitor-printer/ios/Sources/PrinterPlugin/Printer.swift
++++ b/node_modules/@capgo/capacitor-printer/ios/Sources/PrinterPlugin/Printer.swift
+@@ -30,7 +30,7 @@ import WebKit
+         printInfo.jobName = name
+         printInfo.outputType = .general
+ 
+-        var printFormatter: UIPrintFormatter?
++        let printFormatter: UIPrintFormatter? = nil
+         var printItem: Any?
+ 
+         switch mimeType.lowercased() {
